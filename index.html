@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>Nek Airplay</title>
+  <style>
+    :root { color-scheme: dark; }
+    body { font-family: "Segoe UI", sans-serif; margin: 0; padding: 20px; background: #14161a; color: #e8e8e8; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    #status { color: #999; margin-bottom: 16px; }
+    #status.on { color: #4ade80; }
+    label { display: block; margin-bottom: 10px; font-size: 14px; }
+    input[type=text], select { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 7px; }
+    button { padding: 9px 16px; margin-right: 8px; cursor: pointer; }
+    button:disabled { cursor: default; }
+    #volWrap { margin: 0 0 14px; }
+    #volHead { display: flex; justify-content: space-between; font-size: 13px; color: #aaa; margin-bottom: 4px; }
+    #vol { width: 100%; margin: 0; accent-color: #4ade80; }
+    #volNote { font-size: 12px; color: #777; margin-top: 4px; }
+    pre { height: 180px; overflow: auto; background: #000; padding: 10px; font-size: 12px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>Nek Airplay</h1>
+  <div id="status">Stopped</div>
+
+  <label>Receiver name <input type="text" id="name" maxlength="40" value="Uniqq PC"></label>
+  <label>Resolution
+    <select id="resolution">
+      <option>1280x720</option>
+      <option selected>1920x1080</option>
+      <option>2560x1440</option>
+    </select>
+  </label>
+  <label>Frame rate
+    <select id="fps">
+      <option selected>30</option>
+      <option>60</option>
+    </select>
+  </label>
+  <label>PIN (4 digits, blank for none) <input type="text" id="pin" maxlength="4" inputmode="numeric"></label>
+  <label><input type="checkbox" id="fullscreen"> Fullscreen</label>
+  <label><input type="checkbox" id="lowLatency"> Low latency (less delay; audio may drift slightly)</label>
+
+  <div id="volWrap">
+    <div id="volHead"><span>AirPlay volume</span><span id="volVal">100%</span></div>
+    <input type="range" id="vol" min="0" max="100" value="100">
+    <div id="volNote">Works together with the iPhone's volume buttons</div>
+  </div>
+
+  <p>
+    <button id="start">Start</button>
+    <button id="stop" disabled>Stop</button>
+    <button id="locate">Locate uxplay.exe</button>
+  </p>
+  <pre id="log"></pre>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

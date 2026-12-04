@@ -1,0 +1,58 @@
+{
+  "name": "airplay-receiver",
+  "version": "0.1.0",
+  "description": "Nek Airplay: Electron front end for the UxPlay AirPlay mirroring receiver",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis",
+    "dist:portable": "electron-builder --win portable",
+    "predist": "node scripts/check-uxplay.js",
+    "predist:portable": "node scripts/check-uxplay.js"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^25.1.8"
+  },
+  "author": "Uniqq",
+  "build": {
+    "appId": "com.uniqq.nekairplay",
+    "productName": "Nek Airplay",
+    "files": [
+      "main.js",
+      "preload.js",
+      "renderer.js",
+      "index.html",
+      "args.js",
+      "volume.js",
+      "package.json",
+      "build/icon.png"
+    ],
+    "win": {
+      "target": "nsis",
+      "signAndEditExecutable": false,
+      "icon": "build/icon.ico"
+    },
+    "portable": {
+      "artifactName": "NekAirplay.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Nek Airplay",
+      "artifactName": "NekAirplay-Setup-${version}.exe",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico"
+    },
+    "extraResources": [
+      {
+        "from": "uxplay",
+        "to": "uxplay"
+      }
+    ]
+  },
+  "productName": "Nek Airplay"
+}
