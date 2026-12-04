@@ -1,15 +1,15 @@
 # Nek Airplay website
 
-Static page + two small Vercel functions. No database needed.
+Static site in `public/` plus two small Vercel functions in `api/`:
 
-- `public/index.html` the download page
-- `api/download.js` redirects to the installer on the latest GitHub Release (GitHub counts the download)
-- `api/count.js` returns GitHub's download total, cached for 5 minutes
+- `api/download.js` sends visitors to the newest installer on your GitHub release.
+- `api/count.js` returns the version, installer size and total download count shown on the page.
 
-Optional environment variables (Vercel > Settings > Environment Variables):
+Both read from the GitHub repo `d17100705-ai/NekAirplay` (change it with the `GITHUB_REPO` environment variable in Vercel, or edit `api/_github.js`).
 
-| Name | Purpose |
-|---|---|
-| `GITHUB_REPO` | Defaults to `d17100705-ai/NekAirplay` |
-| `FALLBACK_FILE` | Installer file name used if GitHub's API is unreachable |
-| `GITHUB_TOKEN` | Optional. Raises GitHub's API rate limit. A token with no extra permissions is enough for a public repo |
+## Deploy on Vercel
+1. Put this folder in a GitHub repo and import it in Vercel.
+2. Framework Preset: Other. Leave build settings empty.
+3. Click Deploy.
+
+Attach your installer (an `.exe` with "setup" in the name) to a GitHub release so the Download button works.
