@@ -1,3 +1,12 @@
+# Nek Airplay
+
+[![Downloads](https://img.shields.io/github/downloads/d17100705-ai/NekAirplay/total?label=downloads&color=4ade80)](https://github.com/d17100705-ai/NekAirplay/releases)
+[![Latest release](https://img.shields.io/github/v/release/d17100705-ai/NekAirplay?color=4ade80)](https://github.com/d17100705-ai/NekAirplay/releases/latest)
+
+**[Download the latest installer](https://github.com/d17100705-ai/NekAirplay/releases/latest)**: run `NekAirplay-Setup-*.exe`, then on your iPhone open Control Center > Screen Mirroring and pick the receiver.
+
+---
+
 # AirPlay Receiver (Windows, Wi-Fi)
 
 An Electron control panel for [UxPlay](https://github.com/FDH2/UxPlay), which does the actual AirPlay receiving. The mirrored screen opens in its own window.
