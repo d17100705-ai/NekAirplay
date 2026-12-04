@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nek Airplay – AirPlay screen mirroring for Windows</title>
+  <meta name="description" content="Mirror your iPhone screen to your Windows PC over Wi-Fi. Free and open source.">
+  <link rel="icon" href="assets/icon.png">
+  <style>
+    :root { color-scheme: dark; --bg:#14161a; --card:#1b1e24; --text:#e8e8e8; --muted:#9aa0a8; --accent:#4ade80; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family:"Segoe UI",system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.55; }
+    main { max-width:760px; margin:0 auto; padding:56px 20px 40px; }
+    .hero { text-align:center; }
+    .hero img { width:96px; height:96px; border-radius:22px; }
+    h1 { font-size:40px; margin:16px 0 6px; }
+    .tag { color:var(--muted); font-size:18px; margin:0 0 28px; }
+    .btn { display:inline-block; background:var(--accent); color:#06210f; font-weight:700; font-size:18px;
+           padding:14px 32px; border-radius:12px; text-decoration:none; }
+    .btn:hover { filter:brightness(1.08); }
+    .btn.alt { background:transparent; color:var(--text); border:1px solid #3a3f48; font-size:15px; padding:10px 20px; font-weight:600; }
+    .btn.alt:hover { border-color:var(--accent); color:var(--accent); filter:none; }
+    .meta { color:var(--muted); font-size:14px; margin-top:12px; }
+    .count { margin:26px auto 0; display:inline-block; background:var(--card); border-radius:12px; padding:12px 28px; text-align:center; }
+    .count b { display:block; font-size:28px; color:var(--accent); font-variant-numeric:tabular-nums; }
+    .count span { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
+    section { background:var(--card); border-radius:14px; padding:22px 24px; margin-top:28px; }
+    h2 { font-size:18px; margin:0 0 10px; }
+    ol { margin:0; padding-left:22px; }
+    li { margin:6px 0; }
+    a { color:var(--accent); }
+    .src p { margin:0 0 14px; color:var(--muted); }
+    footer { text-align:center; color:var(--muted); font-size:13px; margin-top:36px; }
+  </style>
+</head>
+<body>
+<main>
+  <div class="hero">
+    <img src="assets/icon.png" alt="">
+    <h1>Nek Airplay</h1>
+    <p class="tag">Mirror your iPhone screen to your Windows PC over Wi-Fi.</p>
+
+    <a class="btn" href="/api/download">Download for Windows</a>
+    <div class="meta" id="meta">Windows 10/11 (64-bit)</div>
+
+    <div class="count">
+      <b id="count">&mdash;</b>
+      <span>Downloads</span>
+    </div>
+  </div>
+
+  <section>
+    <h2>How to install</h2>
+    <ol>
+      <li>Download and run the installer.</li>
+      <li>If Windows says <b>&ldquo;Windows protected your PC&rdquo;</b>, click <b>More info</b>, then <b>Run anyway</b>. The installer isn&rsquo;t code-signed.</li>
+      <li>When Windows asks about the firewall, click <b>Allow</b> (Private networks).</li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>How to mirror</h2>
+    <ol>
+      <li>Put your iPhone and PC on the <b>same Wi-Fi</b> (no VPN).</li>
+      <li>Open Nek Airplay. It starts the receiver automatically.</li>
+      <li>On the iPhone, open <b>Control Center &rarr; Screen Mirroring</b> and pick your PC.</li>
+    </ol>
+  </section>
+
+  <section class="src">
+    <h2>Open source</h2>
+    <p>The full source code is on GitHub. Read it, build it yourself, or report a problem.</p>
+    <a class="btn alt" href="https://github.com/d17100705-ai/NekAirplay" rel="noopener">View source on GitHub</a>
+  </section>
+
+  <footer>
+    Powered by <a href="https://github.com/FDH2/UxPlay" rel="noopener">UxPlay</a>
+  </footer>
+</main>
+
+<script>
+  fetch('/api/count').then(function (r) { return r.json(); }).then(function (d) {
+    if (d.downloads !== null) document.getElementById('count').textContent = Number(d.downloads).toLocaleString();
+    if (d.version) {
+      var size = d.size ? ' \u00b7 ' + Math.round(d.size / 1048576) + ' MB' : '';
+      document.getElementById('meta').textContent = 'Version ' + d.version + size + ' \u00b7 Windows 10/11 (64-bit)';
+    }
+  }).catch(function () {});
+</script>
+</body>
+</html>
