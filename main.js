@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { buildArgs } = require('./args');
 const volume = require('./volume');
+const update = require('./update');
 
 const ICON = path.join(__dirname, 'build', 'icon.png');
 const DEFAULT_UXPLAY = 'C:\\msys64\\ucrt64\\bin\\uxplay.exe';
@@ -158,6 +159,8 @@ ipcMain.handle('receiver:restart', async (_e, settings) => {
   }
   return start(settings);
 });
+ipcMain.handle('update:check', () => update.check());
+ipcMain.handle('update:install', () => update.install());
 ipcMain.handle('uxplay:locate', async () => {
   const result = await dialog.showOpenDialog(win, {
     title: 'Locate uxplay.exe',

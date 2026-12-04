@@ -82,3 +82,31 @@ if (savedVolume !== null && Number.isFinite(savedVolume)) {
   showVolume(savedVolume);
   window.airplay.setVolume(savedVolume);
 }
+
+// ---- Update button: checks on launch, turns green when a newer release exists ----
+let newVersion = null;
+
+async function checkForUpdate() {
+  $('update').disabled = true;
+  $('updateNote').textContent = 'Checking...';
+  const info = await window.airplay.checkUpdate();
+  newVersion = info.latest;
+  $('update').disabled = false;
+  $('update').classList.toggle('available', Boolean(newVersion));
+  $('update').textContent = newVersion ? `Update to ${newVersion}` : 'Check for updates';
+  if (info.error) $('updateNote').textContent = `Could not check: ${info.error}`;
+  else $('updateNote').textContent = newVersion ? `You have ${info.current}` : `Version ${info.current} is up to date`;
+}
+
+$('update').addEventListener('click', async () => {
+  if (!newVersion) { await checkForUpdate(); return; }
+  $('update').disabled = true;
+  $('updateNote').textContent = 'Downloading... the installer will open when it is ready.';
+  const result = await window.airplay.installUpdate();
+  if (!result.ok) {
+    $('update').disabled = false;
+    $('updateNote').textContent = `Update failed: ${result.error}`;
+  }
+});
+
+checkForUpdate();

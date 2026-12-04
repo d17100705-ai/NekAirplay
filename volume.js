@@ -1,5 +1,6 @@
 // Per-app volume for UxPlay using the Windows audio mixer (the same slider you see in
-// "Volume mixer"). A small hidden PowerShell process stays open and receives "set N" lines.
+// "Volume mixer"). A small hidden PowerShell process stays open, receives "set N" lines and
+// keeps UxPlay's audio sessions at that level.
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -7,8 +8,10 @@ const { app } = require('electron');
 
 const CSHARP = `
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 public class AppVol {
   [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
@@ -52,33 +55,91 @@ public class AppVol {
     int GetMasterVolume(out float level);
   }
 
-  public static int Set(string processName, float level) {
-    IMMDeviceEnumerator enumerator = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
-    IMMDevice device;
-    enumerator.GetDefaultAudioEndpoint(0, 1, out device);
-    Guid iid = typeof(IAudioSessionManager2).GUID;
-    object o;
-    device.Activate(ref iid, 23, IntPtr.Zero, out o);
-    IAudioSessionManager2 mgr = (IAudioSessionManager2)o;
-    IAudioSessionEnumerator sessions;
-    mgr.GetSessionEnumerator(out sessions);
-    int count;
-    sessions.GetCount(out count);
-    int hits = 0;
-    for (int i = 0; i < count; i++) {
-      IAudioSessionControl2 ctl;
-      sessions.GetSession(i, out ctl);
-      int pid;
-      ctl.GetProcessId(out pid);
+  static volatile int target = -1; // 0-100, or -1 until a level is set
+  static Thread watcher;
+
+  public static void Watch(string processName, int percent) {
+    target = percent;
+    if (watcher != null) return;
+    watcher = new Thread(delegate() { Loop(processName); });
+    watcher.IsBackground = true;
+    watcher.SetApartmentState(ApartmentState.MTA);
+    watcher.Start();
+  }
+
+  // A new audio session can start at 100%, so look every few milliseconds and
+  // correct it before it is heard.
+  static void Loop(string processName) {
+    Dictionary<int, bool> known = new Dictionary<int, bool>(); // pid -> is it our process?
+    Stopwatch age = Stopwatch.StartNew();
+    bool reported = false;
+    while (true) {
+      if (age.ElapsedMilliseconds > 2000) { known.Clear(); age.Restart(); }
       try {
-        if (pid > 0 && Process.GetProcessById(pid).ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase)) {
-          Guid g = Guid.Empty;
-          ((ISimpleAudioVolume)ctl).SetMasterVolume(level, ref g);
-          hits++;
-        }
-      } catch (ArgumentException) { }
+        Apply(processName, target / 100f, known);
+      } catch (Exception e) {
+        if (!reported) { Console.WriteLine("err " + e.Message); reported = true; }
+        Thread.Sleep(500);
+      }
+      Thread.Sleep(10);
     }
-    return hits;
+  }
+
+  static bool IsTarget(int pid, string processName, Dictionary<int, bool> known) {
+    bool match;
+    if (known.TryGetValue(pid, out match)) return match;
+    try {
+      using (Process p = Process.GetProcessById(pid)) {
+        match = p.ProcessName.Equals(processName, StringComparison.OrdinalIgnoreCase);
+      }
+    } catch (Exception) { match = false; }
+    known[pid] = match;
+    return match;
+  }
+
+  static void Release(object o) {
+    if (o != null) Marshal.ReleaseComObject(o);
+  }
+
+  static void Apply(string processName, float level, Dictionary<int, bool> known) {
+    IMMDeviceEnumerator enumerator = null;
+    IMMDevice device = null;
+    IAudioSessionManager2 mgr = null;
+    IAudioSessionEnumerator sessions = null;
+    try {
+      enumerator = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
+      Marshal.ThrowExceptionForHR(enumerator.GetDefaultAudioEndpoint(0, 1, out device));
+      Guid iid = typeof(IAudioSessionManager2).GUID;
+      object o;
+      Marshal.ThrowExceptionForHR(device.Activate(ref iid, 23, IntPtr.Zero, out o));
+      mgr = (IAudioSessionManager2)o;
+      Marshal.ThrowExceptionForHR(mgr.GetSessionEnumerator(out sessions));
+      int count;
+      sessions.GetCount(out count);
+      for (int i = 0; i < count; i++) {
+        IAudioSessionControl2 ctl = null;
+        try {
+          sessions.GetSession(i, out ctl);
+          int pid;
+          ctl.GetProcessId(out pid);
+          if (pid <= 0 || !IsTarget(pid, processName, known)) continue;
+          ISimpleAudioVolume vol = (ISimpleAudioVolume)ctl;
+          float current;
+          vol.GetMasterVolume(out current);
+          if (Math.Abs(current - level) > 0.005f) {
+            Guid g = Guid.Empty;
+            vol.SetMasterVolume(level, ref g);
+          }
+        } finally {
+          Release(ctl);
+        }
+      }
+    } finally {
+      Release(sessions);
+      Release(mgr);
+      Release(device);
+      Release(enumerator);
+    }
   }
 }
 `;
@@ -94,8 +155,7 @@ while ($true) {
   if ($line -eq $null) { break }
   if ($line -match '^set (\\d+)$') {
     try {
-      $n = [AppVol]::Set('uxplay', [single]([int]$Matches[1]) / 100)
-      Write-Output ('hit ' + $n)
+      [AppVol]::Watch('uxplay', [int]$Matches[1])
     } catch {
       Write-Output ('err ' + $_.Exception.Message)
     }
@@ -146,7 +206,7 @@ function setLevel(percent, log) {
   push(log);
 }
 
-// Called every couple of seconds so a new audio session (a new iPhone connection) is covered too.
+// Called every couple of seconds so the helper is started again if it ever exits.
 function reapply(log) {
   push(log);
 }

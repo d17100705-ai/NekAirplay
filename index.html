@@ -18,6 +18,8 @@
     #volHead { display: flex; justify-content: space-between; font-size: 13px; color: #aaa; margin-bottom: 4px; }
     #vol { width: 100%; margin: 0; accent-color: #4ade80; }
     #volNote { font-size: 12px; color: #777; margin-top: 4px; }
+    #update.available { background: #4ade80; border: 0; border-radius: 4px; color: #000; font-weight: 600; }
+    #updateNote { font-size: 12px; color: #999; }
     pre { height: 180px; overflow: auto; background: #000; padding: 10px; font-size: 12px; white-space: pre-wrap; }
   </style>
 </head>
@@ -53,6 +55,10 @@
     <button id="start">Start</button>
     <button id="stop" disabled>Stop</button>
     <button id="locate">Locate uxplay.exe</button>
+  </p>
+  <p id="updateRow">
+    <button id="update">Check for updates</button>
+    <span id="updateNote"></span>
   </p>
   <pre id="log"></pre>
 
