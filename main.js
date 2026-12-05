@@ -286,8 +286,12 @@ ipcMain.handle('uxplay:locate', async () => {
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 560,
-    height: 720,
+    width: 600,
+    height: 820,
+    minWidth: 480,
+    minHeight: 600,
+    backgroundColor: '#0e0c15',
+    title: 'Nek Airplay',
     autoHideMenuBar: true,
     icon: ICON,
     webPreferences: { preload: path.join(__dirname, 'preload.js') },

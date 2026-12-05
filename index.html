@@ -5,78 +5,135 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
   <title>Nek Airplay</title>
   <style>
-    :root { color-scheme: dark; }
-    body { font-family: "Segoe UI", sans-serif; margin: 0; padding: 20px; background: #14161a; color: #e8e8e8; }
-    h1 { font-size: 20px; margin: 0 0 4px; }
-    #status { color: #999; margin-bottom: 16px; }
-    #status.on { color: #4ade80; }
-    label { display: block; margin-bottom: 10px; font-size: 14px; }
-    input[type=text], select { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; padding: 7px; }
-    button { padding: 9px 16px; margin-right: 8px; cursor: pointer; }
-    button:disabled { cursor: default; }
-    #volWrap { margin: 0 0 14px; }
-    #volHead { display: flex; justify-content: space-between; font-size: 13px; color: #aaa; margin-bottom: 4px; }
-    #vol { width: 100%; margin: 0; accent-color: #4ade80; }
-    #volNote { font-size: 12px; color: #777; margin-top: 4px; }
-    #privWrap { margin: 0 0 14px; padding: 10px; border: 1px solid #2a2e35; border-radius: 6px; }
-    #privWrap label { margin: 10px 0 0; }
-    #privacy.on { background: #f87171; border: 0; border-radius: 4px; color: #000; font-weight: 600; }
-    #hotkeyRow { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; }
-    #hotkeyRow input { margin: 0; flex: 1; width: auto; }
-    #hotkeyRow button { margin: 0; }
-    #hotkey.listening { outline: 2px solid #4ade80; }
-    #hotkeyMsg { font-size: 13px; margin-top: 6px; min-height: 16px; color: #4ade80; }
-    #hotkeyMsg.error { color: #f87171; }
-    #privNote { font-size: 12px; color: #777; margin-top: 4px; }
-    #andWrap { margin: 0 0 14px; padding: 10px; border: 1px solid #2a2e35; border-radius: 6px; }
-    #andWrap .title { font-size: 14px; margin-bottom: 8px; }
-    #andWrap details { margin: 0 0 10px; font-size: 13px; color: #aaa; }
-    #andWrap summary { cursor: pointer; margin-bottom: 8px; }
-    #andWrap button { margin-top: 4px; }
-    #androidHow { font-size: 13px; color: #aaa; margin-bottom: 10px; }
-    #pairSteps { margin: 0 0 10px; padding-left: 20px; }
-    #phoneRow { display: flex; gap: 8px; align-items: center; margin: 0 0 10px; font-size: 13px; }
-    #phoneRow select { flex: 1; min-width: 0; }
-    #phoneRow button { margin: 0; }
-    #pairBox { margin: 0 0 12px; padding: 10px; border: 1px solid #2a2e35; border-radius: 6px; font-size: 13px; color: #ccc; }
-    #pairTitle { font-weight: 600; margin-bottom: 4px; }
-    #pairHelp { margin-bottom: 8px; }
+    :root {
+      color-scheme: dark;
+      --bg:#0e0c15; --card:#171421; --card2:#1d1929; --line:#2b2640; --ink:#f1edfa; --muted:#9b93b3; --dim:#6f6788;
+      --violet:#7c3aed; --pink:#db2777; --grad:linear-gradient(100deg,#7c3aed,#db2777);
+      --ok:#4ade80; --err:#f87171; --r:12px;
+    }
+    * { box-sizing: border-box; }
+    html { background: var(--bg); }
+    body { font: 14px/1.5 "Segoe UI", system-ui, sans-serif; margin: 0; padding: 22px 22px 28px; background: radial-gradient(600px 260px at 85% -60px, rgba(124,58,237,.22), transparent), radial-gradient(500px 240px at 0 -80px, rgba(219,39,119,.14), transparent), var(--bg); color: var(--ink); }
+    ::-webkit-scrollbar { width: 10px; } ::-webkit-scrollbar-thumb { background: #2f2946; border-radius: 6px; border: 2px solid var(--bg); }
+
+    header { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
+    header img { width: 48px; height: 48px; border-radius: 12px; box-shadow: 0 8px 22px -8px rgba(124,58,237,.8); }
+    h1 { font-size: 21px; font-weight: 700; letter-spacing: -.01em; margin: 0; }
+    #status { margin-top: 3px; display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); }
+    #status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #5b5473; flex: none; }
+    #status.on { color: var(--ok); }
+    #status.on::before { background: var(--ok); box-shadow: 0 0 0 4px rgba(74,222,128,.18); }
+
+    .card, #volWrap, #privWrap, #andWrap { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; margin: 0 0 14px; }
+    .card-title, #andWrap .title { font-size: 11.5px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); margin: 0 0 12px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .grid .full { grid-column: 1 / -1; }
+
+    label { display: block; margin: 0; font-size: 12.5px; font-weight: 500; color: var(--muted); }
+    input[type=text], select { display: block; width: 100%; margin-top: 5px; padding: 9px 11px; font: inherit; font-size: 14px; color: var(--ink); background: #110f1a; border: 1px solid var(--line); border-radius: 9px; outline: none; transition: border-color .15s, box-shadow .15s; }
+    input[type=text]:focus, select:focus { border-color: var(--violet); box-shadow: 0 0 0 3px rgba(124,58,237,.25); }
+    input::placeholder { color: #544d6b; }
+    select option { background: #1d1929; }
+
+    label.check { display: flex; align-items: center; gap: 10px; color: var(--ink); font-size: 14px; font-weight: 400; cursor: pointer; padding: 3px 0; }
+    label.check small { color: var(--dim); font-size: 12px; }
+    input[type=checkbox] { appearance: none; width: 18px; height: 18px; margin: 0; flex: none; border: 1.5px solid #4a4266; border-radius: 5px; background: #110f1a; cursor: pointer; display: grid; place-content: center; transition: .15s; }
+    input[type=checkbox]:checked { background: var(--grad); border-color: transparent; }
+    input[type=checkbox]:checked::after { content: ""; width: 4px; height: 8px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg) translate(-1px,-1px); }
+    .checks { display: grid; gap: 4px; margin-top: 12px; }
+
+    button { font: inherit; font-size: 13.5px; font-weight: 600; padding: 9px 16px; margin: 0; cursor: pointer; color: var(--ink); background: var(--card2); border: 1px solid var(--line); border-radius: 9px; transition: background .15s, border-color .15s, transform .1s, opacity .15s; }
+    button:hover:not(:disabled) { background: #272139; border-color: #3d3560; }
+    button:active:not(:disabled) { transform: translateY(1px); }
+    button:disabled { cursor: default; opacity: .4; }
+    button:focus-visible, summary:focus-visible { outline: 2px solid var(--violet); outline-offset: 2px; }
+    .primary, #start, #androidStart { color: #fff; background: var(--grad); border: 0; box-shadow: 0 8px 20px -10px rgba(124,58,237,.9); }
+    #start:hover:not(:disabled), #androidStart:hover:not(:disabled) { background: var(--grad); filter: brightness(1.1); }
+    #start { padding: 11px 26px; font-size: 14.5px; }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; }
+    .actions .spacer { flex: 1; }
+    .link { background: none; border: 0; color: var(--muted); font-weight: 500; padding: 9px 6px; }
+    .link:hover:not(:disabled) { background: none; color: var(--ink); }
+
+    #volHead { display: flex; justify-content: space-between; font-size: 13px; color: var(--ink); font-weight: 600; margin-bottom: 10px; }
+    #volVal { color: var(--pink); font-variant-numeric: tabular-nums; }
+    #vol { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 4px; background: #2b2640; margin: 0; outline: none; }
+    #vol::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 4px solid var(--violet); cursor: pointer; }
+    #volNote, #privNote, #androidNote { font-size: 12px; color: var(--dim); margin-top: 10px; }
+
+    #privacy { width: 100%; text-align: left; padding: 11px 14px; }
+    #privacy.on { background: var(--err); border: 0; color: #1a0b0b; }
+    #hotkeyRow { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--muted); }
+    #hotkeyRow input { margin: 0; flex: 1; width: auto; text-align: center; font-weight: 600; }
+    #hotkey.listening { border-color: var(--ok); box-shadow: 0 0 0 3px rgba(74,222,128,.2); }
+    #hotkeyMsg { font-size: 12.5px; margin-top: 8px; min-height: 0; color: var(--ok); }
+    #hotkeyMsg:empty { display: none; }
+    #hotkeyMsg.error { color: var(--err); }
+
+    #androidHow { font-size: 13px; color: var(--muted); margin-bottom: 12px; }
+    #pairBox { margin: 0 0 12px; padding: 12px; background: #110f1a; border: 1px solid var(--line); border-radius: 10px; font-size: 13px; color: var(--muted); }
+    #pairTitle { font-weight: 700; color: var(--ink); margin-bottom: 4px; }
+    #pairHelp { margin-bottom: 10px; } #pairHelp b { color: var(--ink); }
     #pairRow { display: flex; gap: 8px; align-items: center; }
-    #pairRow input { margin: 0; width: 140px; font-size: 20px; letter-spacing: 4px; text-align: center; }
-    #pairRow button { margin: 0; }
-    #pairStatus { min-height: 16px; margin-top: 6px; color: #4ade80; white-space: pre-wrap; }
-    #pairStatus.error { color: #f87171; }
-    #qrBox { margin-top: 10px; }
-    #qrCanvas { display: block; margin: 8px 0; border-radius: 4px; max-width: 100%; }
-    #qrStatus { color: #4ade80; }
-    #androidNote { font-size: 12px; color: #777; margin-top: 6px; }
-    #androidStatus { font-size: 13px; color: #4ade80; margin-top: 6px; }
-    #update.available { background: #4ade80; border: 0; border-radius: 4px; color: #000; font-weight: 600; }
-    #updateNote { font-size: 12px; color: #999; }
-    pre { height: 180px; overflow: auto; background: #000; padding: 10px; font-size: 12px; white-space: pre-wrap; }
+    #pairRow input { margin: 0; width: 150px; font-size: 20px; letter-spacing: 5px; text-align: center; }
+    #pairStatus { min-height: 0; margin-top: 8px; color: var(--ok); white-space: pre-wrap; }
+    #pairStatus:empty { display: none; }
+    #pairStatus.error { color: var(--err); }
+    details { font-size: 13px; color: var(--muted); }
+    summary { cursor: pointer; padding: 4px 0; user-select: none; }
+    summary:hover { color: var(--ink); }
+    #qrBox { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+    #qrCanvas { display: block; margin: 10px 0; border-radius: 8px; max-width: 100%; }
+    #qrStatus { color: var(--ok); }
+    #advBox { margin: 8px 0 10px; } #advBox label { margin-top: 10px; }
+    #phoneRow { display: flex; gap: 8px; align-items: flex-end; margin: 0 0 12px; }
+    #phoneRow label { flex: 1; min-width: 0; }
+    #phoneRow select { width: 100%; }
+    #androidBtns { display: flex; flex-wrap: wrap; gap: 8px; }
+    #androidStatus { font-size: 13px; color: var(--ok); margin-top: 8px; }
+    #androidStatus:empty { display: none; }
+
+    #updateRow { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
+    #update.available { background: var(--ok); border: 0; color: #08140c; }
+    #updateNote { font-size: 12px; color: var(--dim); }
+
+    .log-title { display: flex; align-items: center; gap: 8px; }
+    pre { height: 170px; overflow: auto; margin: 0; background: #08070d; border: 1px solid var(--line); border-radius: 10px; padding: 12px; font: 12px/1.5 Consolas, "Cascadia Mono", monospace; color: #b9b2cf; white-space: pre-wrap; }
   </style>
 </head>
 <body>
-  <h1>Nek Airplay</h1>
-  <div id="status">Stopped</div>
+  <header>
+    <img src="build/icon.png" alt="">
+    <div>
+      <h1>Nek Airplay</h1>
+      <div id="status">Stopped</div>
+    </div>
+  </header>
 
-  <label>Receiver name <input type="text" id="name" maxlength="40" value="Uniqq PC"></label>
-  <label>Resolution
-    <select id="resolution">
-      <option>1280x720</option>
-      <option selected>1920x1080</option>
-      <option>2560x1440</option>
-    </select>
-  </label>
-  <label>Frame rate
-    <select id="fps">
-      <option selected>30</option>
-      <option>60</option>
-    </select>
-  </label>
-  <label>PIN (4 digits, blank for none) <input type="text" id="pin" maxlength="4" inputmode="numeric"></label>
-  <label><input type="checkbox" id="fullscreen"> Fullscreen</label>
-  <label><input type="checkbox" id="lowLatency"> Low latency (less delay; audio may drift slightly)</label>
+  <section class="card">
+    <div class="card-title">iPhone &amp; iPad receiver</div>
+    <div class="grid">
+      <label class="full">Receiver name <input type="text" id="name" maxlength="40" value="Uniqq PC"></label>
+      <label>Resolution
+        <select id="resolution">
+          <option>1280x720</option>
+          <option selected>1920x1080</option>
+          <option>2560x1440</option>
+        </select>
+      </label>
+      <label>Frame rate
+        <select id="fps">
+          <option selected>30</option>
+          <option>60</option>
+        </select>
+      </label>
+      <label class="full">PIN (4 digits, blank for none) <input type="text" id="pin" maxlength="4" inputmode="numeric" placeholder="None"></label>
+    </div>
+    <div class="checks">
+      <label class="check"><input type="checkbox" id="fullscreen"> Fullscreen</label>
+      <label class="check"><input type="checkbox" id="lowLatency"> <span>Low latency <small>less delay; audio may drift slightly</small></span></label>
+    </div>
+  </section>
 
   <div id="volWrap">
     <div id="volHead"><span>AirPlay volume</span><span id="volVal">100%</span></div>
@@ -85,6 +142,7 @@
   </div>
 
   <div id="privWrap">
+    <div class="card-title">Privacy</div>
     <button id="privacy">Privacy mode: off</button>
     <div id="hotkeyRow">
       <span>Hotkey</span>
@@ -115,13 +173,16 @@
       </details>
     </div>
     <div id="phoneRow">
-      <label for="phoneSel">Phone</label>
-      <select id="phoneSel"><option value="">Automatic</option></select>
+      <label for="phoneSel">Phone
+        <select id="phoneSel"><option value="">Automatic</option></select>
+      </label>
       <button id="phoneRefresh" type="button">Refresh</button>
     </div>
-    <button id="androidStart">Connect Android phone</button>
-    <button id="androidStop" disabled>Stop</button>
-    <button id="androidLocate">Locate scrcpy.exe</button>
+    <div id="androidBtns">
+      <button id="androidStart">Connect Android phone</button>
+      <button id="androidStop" disabled>Stop</button>
+      <button id="androidLocate" class="link">Locate scrcpy.exe</button>
+    </div>
     <div id="androidStatus"></div>
     <details id="advBox">
       <summary>Advanced: type an address instead</summary>
@@ -131,15 +192,16 @@
     <div id="androidNote">Phone: turn on Developer options, then USB debugging (cable) or Wireless debugging (Wi-Fi). Resolution, frame rate and Fullscreen above also apply. Privacy mode blurs this window too.</div>
   </div>
 
-  <p>
+  <div class="actions">
     <button id="start">Start</button>
     <button id="stop" disabled>Stop</button>
-    <button id="locate">Locate uxplay.exe</button>
-  </p>
-  <p id="updateRow">
+    <span class="spacer"></span>
+    <button id="locate" class="link">Locate uxplay.exe</button>
+  </div>
+  <div id="updateRow">
     <button id="update">Check for updates</button>
     <span id="updateNote"></span>
-  </p>
+  </div>
   <pre id="log"></pre>
 
   <script src="qr.js"></script>
