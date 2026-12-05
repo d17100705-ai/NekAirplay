@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+  <title>Privacy mode</title>
+  <style>
+    /* Starts nearly opaque, so nothing is readable until Windows confirms the blur is on. */
+    html { background: transparent; }
+    html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; }
+    body { background: rgb(20, 22, 26); display: flex; align-items: center; justify-content: center;
+           font: 600 18px "Segoe UI", sans-serif; color: rgba(255, 255, 255, 0.75); }
+    html.blur body { background: rgba(20, 22, 26, 0.45); }
+  </style>
+</head>
+<body>Privacy mode</body>
+</html>

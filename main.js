@@ -1,15 +1,21 @@
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, globalShortcut, Menu } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { buildArgs } = require('./args');
 const volume = require('./volume');
 const update = require('./update');
+const privacy = require('./privacy');
+const android = require('./android');
 
 const ICON = path.join(__dirname, 'build', 'icon.png');
 const DEFAULT_UXPLAY = 'C:\\msys64\\ucrt64\\bin\\uxplay.exe';
 let win = null;
 let receiver = null;
+const DEFAULT_PRIVACY_HOTKEY = 'Control+Alt+P';
+const HOTKEY_RE = /^((Control|Alt|Shift|Super)\+)+([A-Z0-9]|F\d{1,2}|Space)$/;
+let privacyHotkey = null;   // the accelerator that is currently registered, or null
+let hotkeyWarning = '';
 
 const configFile = () => path.join(app.getPath('userData'), 'settings.json');
 
@@ -61,6 +67,75 @@ function findUxplay() {
   return candidatePaths().find((p) => {
     try { return fs.statSync(p).isFile(); } catch { return false; }
   }) || null;
+}
+
+const onPrivacyHotkey = () => privacy.toggle();
+
+// Registers the global privacy hotkey. On failure the previous one stays active.
+function bindPrivacyHotkey(accel) {
+  if (!HOTKEY_RE.test(accel)) return false;
+  const old = privacyHotkey;
+  if (old) globalShortcut.unregister(old);
+  let ok = false;
+  try { ok = globalShortcut.register(accel, onPrivacyHotkey); } catch { ok = false; }
+  if (ok) { privacyHotkey = accel; return true; }
+  if (old) {
+    try { globalShortcut.register(old, onPrivacyHotkey); } catch { privacyHotkey = null; }
+  }
+  return false;
+}
+
+const prettyKey = (a) => String(a || '').replace(/Control/g, 'Ctrl');
+let capturing = false;
+
+// Registers and saves a new hotkey. Always returns { ok, hotkey } or { ok: false, error, current }.
+function applyHotkey(accel) {
+  capturing = false;
+  if (privacyHotkey && !globalShortcut.isRegistered(privacyHotkey)) {
+    try { globalShortcut.register(privacyHotkey, onPrivacyHotkey); } catch { /* ignore */ }
+  }
+  if (!HOTKEY_RE.test(accel)) {
+    return { ok: false, error: `${prettyKey(accel)} is not a valid hotkey.`, current: privacyHotkey };
+  }
+  if (!bindPrivacyHotkey(accel)) {
+    return { ok: false, error: `${prettyKey(accel)} is already used by another app or by Windows. Try another combination.`, current: privacyHotkey };
+  }
+  try {
+    saveSettings({ ...loadSettings(), privacyHotkey: accel });
+  } catch (err) {
+    return { ok: true, hotkey: accel, warning: `Hotkey works but could not be saved: ${err.message}` };
+  }
+  return { ok: true, hotkey: accel };
+}
+
+function cancelCapture() {
+  if (!capturing) return;
+  capturing = false;
+  if (privacyHotkey && !globalShortcut.isRegistered(privacyHotkey)) {
+    try { globalShortcut.register(privacyHotkey, onPrivacyHotkey); } catch { /* ignore */ }
+  }
+  send('privacy:hotkey-result', { cancel: true, current: privacyHotkey });
+}
+
+// While capturing, read the keys here in the main process: unlike the page, this also sees
+// Alt combinations reliably.
+function onWindowInput(event, input) {
+  if (!capturing || input.type !== 'keyDown') return;
+  event.preventDefault();
+  if (input.key === 'Escape') { cancelCapture(); return; }
+  const mods = [];
+  if (input.control) mods.push('Control');
+  if (input.alt) mods.push('Alt');
+  if (input.shift) mods.push('Shift');
+  if (input.meta) mods.push('Super');
+  const code = String(input.code || '');
+  let key = null;
+  if (/^Key[A-Z]$/.test(code)) key = code.slice(3);
+  else if (/^Digit\d$/.test(code)) key = code.slice(5);
+  else if (/^F\d{1,2}$/.test(code)) key = code;
+  else if (code === 'Space') key = 'Space';
+  if (!key || mods.length === 0) return;   // keep waiting for a modifier plus a key
+  send('privacy:hotkey-result', applyHotkey([...mods, key].join('+')));
 }
 
 function send(channel, data) {
@@ -147,7 +222,42 @@ function stop() {
   if (receiver) receiver.kill();
 }
 
-ipcMain.handle('settings:get', () => ({ ...loadSettings(), running: Boolean(receiver) }));
+ipcMain.handle('settings:get', () => ({
+  ...loadSettings(),
+  running: Boolean(receiver),
+  androidRunning: android.isRunning(),
+  privacyOn: privacy.isOn(),
+  privacyHotkey,
+}));
+ipcMain.handle('privacy:set', (_e, on) => privacy.set(on));
+ipcMain.handle('privacy:toggle', () => privacy.toggle());
+ipcMain.handle('privacy:hotkey', (_e, accel) => applyHotkey(String(accel)));
+// "Change" button: the next key combination pressed in the app window becomes the hotkey.
+ipcMain.handle('privacy:capture-start', () => {
+  capturing = true;
+  if (privacyHotkey) globalShortcut.unregister(privacyHotkey);   // so pressing it is not swallowed system-wide
+});
+ipcMain.handle('privacy:capture-cancel', () => cancelCapture());
+ipcMain.handle('android:start', async (_e, settings) => {
+  const result = await android.start(settings, loadSettings().scrcpyPath, (t) => send('log', t), (r) => send('android-status', r));
+  if (result.ok) saveSettings({ ...loadSettings(), androidAddress: String(settings.androidAddress || '').trim() });
+  return result;
+});
+ipcMain.handle('android:stop', () => android.stop());
+ipcMain.handle('android:pair', (_e, { address, code }) => android.pair(loadSettings().scrcpyPath, address, code));
+ipcMain.handle('android:qr-begin', () => android.qrBegin(loadSettings().scrcpyPath, (r) => send('android-pair-result', r)));
+ipcMain.handle('android:qr-cancel', () => android.qrCancel());
+ipcMain.handle('android:locate', async () => {
+  const result = await dialog.showOpenDialog(win, {
+    title: 'Locate scrcpy.exe',
+    properties: ['openFile'],
+    filters: [{ name: 'Programs', extensions: ['exe'] }],
+  });
+  if (result.canceled) return null;
+  const scrcpyPath = result.filePaths[0];
+  saveSettings({ ...loadSettings(), scrcpyPath });
+  return scrcpyPath;
+});
 ipcMain.handle('receiver:start', (_e, settings) => start(settings));
 ipcMain.handle('receiver:stop', () => stop());
 ipcMain.handle('volume:set', (_e, percent) => volume.setLevel(percent, (t) => send('log', t)));
@@ -182,6 +292,12 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
   win.loadFile('index.html');
+  win.removeMenu();   // no menu bar: pressing Alt must not steal keys while choosing a hotkey
+  win.webContents.on('before-input-event', onWindowInput);
+  win.on('blur', cancelCapture);
+  // The hidden privacy cover is also a window, so quit explicitly when the main window closes.
+  win.on('closed', () => app.quit());
+  win.webContents.once('did-finish-load', () => { if (hotkeyWarning) send('log', `${hotkeyWarning}\n`); });
 
   // Auto-start with the saved settings (defaults on first run).
   // Disable with:  npm start -- --no-autostart
@@ -197,8 +313,16 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => win && win.focus());
-  app.whenReady().then(createWindow);
-  app.on('before-quit', () => { stop(); volume.dispose(); });
+  app.whenReady().then(() => {
+    createWindow();
+    privacy.init((on) => send('privacy', on), (text) => send('log', `${text}\n`));
+    const wanted = loadSettings().privacyHotkey || DEFAULT_PRIVACY_HOTKEY;
+    if (!bindPrivacyHotkey(wanted)) {
+      hotkeyWarning = `Privacy hotkey ${wanted} could not be registered (another app may use it). Pick another one in the app.`;
+    }
+  });
+  app.on('before-quit', () => { stop(); android.stop(); android.qrCancel(); volume.dispose(); privacy.dispose(); });
+  app.on('will-quit', () => globalShortcut.unregisterAll());
   setInterval(() => { if (receiver) volume.reapply((t) => send('log', t)); }, 2000);
   app.on('window-all-closed', () => app.quit());
 }

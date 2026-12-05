@@ -1,5 +1,6 @@
 // Checks GitHub Releases for a newer installer, downloads it and starts it.
 const { app, net, shell } = require('electron');
+const { spawn } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -34,8 +35,18 @@ async function install() {
     }
     const file = path.join(app.getPath('temp'), found.name);
     fs.writeFileSync(file, data);
-    const problem = await shell.openPath(file);
-    if (problem) throw new Error(problem);
+
+    // Silent install, then the new version starts by itself. If Windows needs admin rights
+    // (an all-users install) the silent start fails, so fall back to the normal installer window.
+    const started = await new Promise((resolve) => {
+      const child = spawn(file, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore' });
+      child.once('error', () => resolve(false));
+      child.once('spawn', () => { child.unref(); resolve(true); });
+    });
+    if (!started) {
+      const problem = await shell.openPath(file);
+      if (problem) throw new Error(problem);
+    }
     setTimeout(() => app.quit(), 500); // quitting also stops UxPlay so its files can be replaced
     return { ok: true };
   } catch (err) {

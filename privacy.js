@@ -1,0 +1,337 @@
+// Privacy mode: a blurred cover placed exactly over UxPlay's video window, and nowhere else.
+//
+// UxPlay draws the mirrored screen in its own window, so the blur cannot be done inside this
+// app's page. Instead a frameless, click-through, never-focused window follows UxPlay's window
+// (moves, resizes, fullscreen) and blurs what is behind it. It sits directly above UxPlay's window
+// in the window stack, not above everything, so your own windows are never covered.
+//
+// A small hidden PowerShell process (same idea as volume.js) does the Windows-specific parts:
+// finding UxPlay's window, stacking the cover right above it, and switching on the blur.
+const { BrowserWindow, screen, app } = require('electron');
+const { spawn } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+const POLL_MS = 50;          // how often the cover is re-aligned while privacy mode is on
+const HIDE_AFTER_MS = 800;   // hide only if UxPlay's window has really been gone this long
+const MAX_HELPER_STARTS = 3;
+const BLUR_TINT = '0x66141A16'; // acrylic tint as AABBGGRR (alpha 0x66): raise alpha for darker
+
+const CSHARP = `
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public class WinRect {
+  delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+
+  [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
+  [StructLayout(LayoutKind.Sequential)] struct ACCENT { public int State, Flags, Color, AnimationId; }
+  [StructLayout(LayoutKind.Sequential)] struct WCAD { public int Attribute; public IntPtr Data; public int SizeOfData; }
+
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr lParam);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder sb, int max);
+  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+  [DllImport("user32.dll")] static extern int SetWindowCompositionAttribute(IntPtr h, ref WCAD data);
+
+  const uint NOSIZE_NOMOVE_NOACTIVATE = 0x0001 | 0x0002 | 0x0010;
+  static HashSet<uint> pids = new HashSet<uint>();
+  static Stopwatch age = Stopwatch.StartNew();
+
+  // Report real pixels, not DPI-scaled ones; the app converts them to its own units.
+  public static void Init() { SetProcessDPIAware(); }
+
+  // names: comma-separated process names, for example "uxplay,scrcpy"
+  static void RefreshPids(string names) {
+    if (pids.Count > 0 && age.ElapsedMilliseconds < 1000) return;
+    pids = new HashSet<uint>();
+    foreach (string name in names.Split(',')) {
+      foreach (Process p in Process.GetProcessesByName(name)) { pids.Add((uint)p.Id); p.Dispose(); }
+    }
+    age.Restart();
+  }
+
+  static bool IsTopmost(IntPtr h) { return (GetWindowLong(h, -20) & 0x8) != 0; }
+
+  // Put the cover directly above the target in the window stack (not above everything).
+  static void Stack(IntPtr overlay, IntPtr target) {
+    bool targetTop = IsTopmost(target);
+    if (targetTop != IsTopmost(overlay)) {
+      SetWindowPos(overlay, targetTop ? new IntPtr(-1) : new IntPtr(-2), 0, 0, 0, 0, NOSIZE_NOMOVE_NOACTIVATE);
+    }
+    IntPtr above = GetWindow(target, 3); // GW_HWNDPREV
+    if (above == overlay) return;
+    if (above == IntPtr.Zero) {
+      SetWindowPos(overlay, IntPtr.Zero, 0, 0, 0, 0, NOSIZE_NOMOVE_NOACTIVATE);
+    } else if (!targetTop && IsTopmost(above)) {
+      SetWindowPos(overlay, new IntPtr(-2), 0, 0, 0, 0, NOSIZE_NOMOVE_NOACTIVATE);
+    } else {
+      SetWindowPos(overlay, above, 0, 0, 0, 0, NOSIZE_NOMOVE_NOACTIVATE);
+    }
+  }
+
+  // Largest visible, non-minimized window of those processes that is not a console window.
+  // Also stacks the cover above it. Returns "rect left top right bottom" or "none".
+  public static string Find(string processNames, IntPtr overlay) {
+    RefreshPids(processNames);
+    if (pids.Count == 0) return "none";
+
+    long bestArea = 0;
+    RECT best = new RECT();
+    IntPtr bestWnd = IntPtr.Zero;
+    EnumWindows(delegate(IntPtr h, IntPtr l) {
+      if (h == overlay || !IsWindowVisible(h) || IsIconic(h)) return true;
+      uint pid;
+      GetWindowThreadProcessId(h, out pid);
+      if (!pids.Contains(pid)) return true;
+      StringBuilder sb = new StringBuilder(256);
+      GetClassName(h, sb, 256);
+      string cls = sb.ToString();
+      if (cls == "ConsoleWindowClass" || cls == "PseudoConsoleWindow" || cls == "CASCADIA_HOSTING_WINDOW_CLASS") return true;
+      RECT r;
+      if (!GetWindowRect(h, out r)) return true;
+      long area = (long)(r.R - r.L) * (r.B - r.T);
+      if (area > bestArea) { bestArea = area; best = r; bestWnd = h; }
+      return true;
+    }, IntPtr.Zero);
+
+    if (bestWnd == IntPtr.Zero) return "none";
+    if (overlay != IntPtr.Zero) Stack(overlay, bestWnd);
+    return "rect " + best.L + " " + best.T + " " + best.R + " " + best.B;
+  }
+
+  // Switch on the acrylic blur-behind for the cover window (works whether or not it is active).
+  public static string Blur(IntPtr hwnd, int tint) {
+    ACCENT a = new ACCENT();
+    a.State = 4;      // ACCENT_ENABLE_ACRYLICBLURBEHIND
+    a.Flags = 0;
+    a.Color = tint;
+    int size = Marshal.SizeOf(typeof(ACCENT));
+    IntPtr p = Marshal.AllocHGlobal(size);
+    try {
+      Marshal.StructureToPtr(a, p, false);
+      WCAD d = new WCAD();
+      d.Attribute = 19; // WCA_ACCENT_POLICY
+      d.Data = p;
+      d.SizeOfData = size;
+      return SetWindowCompositionAttribute(hwnd, ref d) != 0 ? "blurok" : "blurerr";
+    } finally {
+      Marshal.FreeHGlobal(p);
+    }
+  }
+}
+`;
+
+const POWERSHELL = `
+$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @'
+${CSHARP}
+'@
+[WinRect]::Init()
+Write-Output 'ready'
+while ($true) {
+  $line = [Console]::In.ReadLine()
+  if ($line -eq $null) { break }
+  $p = $line.Split(' ')
+  try {
+    if ($p[0] -eq 'q') {
+      Write-Output ([WinRect]::Find('uxplay,scrcpy', [IntPtr][Int64]$p[1]))
+    } elseif ($p[0] -eq 'blur') {
+      Write-Output ([WinRect]::Blur([IntPtr][Int64]$p[1], [int]$p[2]))
+    }
+  } catch { Write-Output ('err ' + $_.Exception.Message) }
+}
+`;
+
+let overlay = null;
+let overlayHwnd = '0';
+let helper = null;
+let helperStarts = 0;
+let ready = false;
+let blurOk = false;      // true once Windows confirmed the blur on the cover
+let reply = null;        // latest answer from the helper: { type: 'rect' | 'none', rect }
+let noneSince = 0;
+let on = false;
+let timer = null;
+let lastKey = '';
+let listener = () => {};
+let notify = () => {};
+
+function hwndOf(win) {
+  const b = win.getNativeWindowHandle();
+  return String(b.length >= 8 ? b.readBigUInt64LE(0) : b.readUInt32LE(0));
+}
+
+function showBlurLook() {
+  if (overlay && !overlay.isDestroyed()) {
+    overlay.webContents
+      .executeJavaScript(`document.documentElement.classList.toggle('blur', ${blurOk})`)
+      .catch(() => {});
+  }
+}
+
+function requestBlur() {
+  if (helper && ready && overlay && !overlay.isDestroyed() && helper.stdin.writable) {
+    helper.stdin.write(`blur ${overlayHwnd} ${Number(BLUR_TINT)}\n`);
+  }
+}
+
+function ensureHelper() {
+  if (helper || process.platform !== 'win32' || helperStarts >= MAX_HELPER_STARTS) return;
+  helperStarts += 1;
+  const script = path.join(app.getPath('userData'), 'window-helper.ps1');
+  fs.mkdirSync(path.dirname(script), { recursive: true });
+  fs.writeFileSync(script, POWERSHELL, 'utf8');
+
+  ready = false;
+  blurOk = false;
+  reply = null;
+  const child = spawn(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script],
+    { windowsHide: true }
+  );
+  helper = child;
+
+  let buf = '';
+  child.stdout.on('data', (d) => {
+    buf += d.toString();
+    const lines = buf.split(/\r?\n/);
+    buf = lines.pop();
+    for (const raw of lines) {
+      const line = raw.trim();
+      const m = /^rect (-?\d+) (-?\d+) (-?\d+) (-?\d+)$/.exec(line);
+      if (m) {
+        const [l, t, r, b] = m.slice(1).map(Number);
+        reply = { type: 'rect', rect: { x: l, y: t, width: r - l, height: b - t } };
+        noneSince = 0;
+      } else if (line === 'none') {
+        reply = { type: 'none' };
+        if (!noneSince) noneSince = Date.now();
+      } else if (line === 'ready') {
+        ready = true;
+        requestBlur();
+      } else if (line === 'blurok') {
+        blurOk = true;
+        showBlurLook();
+      }
+    }
+  });
+  child.stderr.on('data', () => { /* ignore */ });
+  const gone = () => { if (helper === child) { helper = null; ready = false; blurOk = false; } };
+  child.on('error', gone);
+  child.on('exit', gone);
+}
+
+function ensureOverlay() {
+  if (overlay && !overlay.isDestroyed()) return overlay;
+  overlay = new BrowserWindow({
+    show: false,
+    frame: false,
+    transparent: true,
+    focusable: false,        // never takes focus, never flashes in the taskbar
+    skipTaskbar: true,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    hasShadow: false,
+    roundedCorners: false,
+    webPreferences: { backgroundThrottling: false },
+  });
+  overlayHwnd = hwndOf(overlay);
+  overlay.loadFile(path.join(__dirname, 'privacy.html'));
+  overlay.webContents.on('did-finish-load', showBlurLook);
+  lastKey = '';
+  requestBlur();
+  return overlay;
+}
+
+// Put the cover over UxPlay's window. Never covers anything else.
+function place() {
+  if (!on || !overlay || overlay.isDestroyed() || !reply) return;
+
+  if (reply.type === 'none') {
+    // UxPlay has no window (yet): nothing to hide. Wait a moment before hiding so a
+    // brief gap while it redraws does not make the cover flicker.
+    if (overlay.isVisible() && noneSince && Date.now() - noneSince > HIDE_AFTER_MS) overlay.hide();
+    return;
+  }
+
+  const r = reply.rect;
+  if (r.width < 40 || r.height < 40) return;
+  let b = screen.screenToDipRect(null, r);
+  b = { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) };
+
+  const key = `${b.x},${b.y},${b.width},${b.height}`;
+  if (key !== lastKey) {
+    overlay.setBounds(b);
+    overlay.setBounds(b);   // second call fixes the size when moving between displays with different scaling
+    lastKey = key;
+  }
+  if (!overlay.isVisible()) overlay.showInactive();
+}
+
+function tick() {
+  if (helper && ready && helper.stdin.writable) helper.stdin.write(`q ${overlayHwnd}\n`);
+  place();
+}
+
+function set(next) {
+  next = Boolean(next);
+  if (next === on) return on;
+  if (next) {
+    ensureHelper();
+    if (!helper) {
+      notify('Privacy mode needs Windows and PowerShell to find the mirroring window, and the helper could not start.');
+      return on;
+    }
+    ensureOverlay();
+    noneSince = 0;
+    timer = setInterval(tick, POLL_MS);
+    on = true;
+    tick();
+  } else {
+    on = false;
+    clearInterval(timer);
+    timer = null;
+    if (overlay && !overlay.isDestroyed()) overlay.hide();
+  }
+  listener(on);
+  return on;
+}
+
+// Call once the app is ready: builds the cover and starts the helper in advance so the
+// hotkey reacts instantly.
+function init(onChange, onProblem) {
+  listener = onChange || (() => {});
+  notify = onProblem || (() => {});
+  ensureOverlay();
+  ensureHelper();
+}
+
+function dispose() {
+  clearInterval(timer);
+  timer = null;
+  if (helper) { try { helper.kill(); } catch { /* ignore */ } helper = null; }
+  if (overlay && !overlay.isDestroyed()) overlay.destroy();
+  overlay = null;
+}
+
+module.exports = {
+  init,
+  set,
+  toggle: () => set(!on),
+  isOn: () => on,
+  dispose,
+};

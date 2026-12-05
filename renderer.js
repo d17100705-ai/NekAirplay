@@ -34,6 +34,9 @@ window.airplay.getSettings().then((saved) => {
   TEXT_FIELDS.forEach((id) => { if (saved[id] !== undefined) $(id).value = saved[id]; });
   CHECKBOXES.forEach((id) => { $(id).checked = Boolean(saved[id]); });
   setRunning(saved.running);
+  showPrivacy(saved.privacyOn);
+  setAndroidRunning(saved.androidRunning);
+  showHotkey(saved.privacyHotkey);
 });
 
 $('start').addEventListener('click', async () => {
@@ -83,6 +86,149 @@ if (savedVolume !== null && Number.isFinite(savedVolume)) {
   window.airplay.setVolume(savedVolume);
 }
 
+// ---- Android (scrcpy) ----
+function setAndroidRunning(running) {
+  $('androidStatus').textContent = running ? 'Android mirroring is running' : '';
+  $('androidStart').disabled = Boolean(running);
+  $('androidStop').disabled = !running;
+}
+
+window.airplay.onAndroidStatus(setAndroidRunning);
+
+async function startAndroid() {
+  const result = await window.airplay.androidStart({ ...readForm(), androidAddress: $('androidAddr').value });
+  if (!result.ok) {
+    log(`${result.error}\n`);
+    if (result.needsPair) {   // nothing found: ask for the pairing code
+      pairMessage('Not paired yet? Open "Pair device with pairing code" on the phone and type the 6 digits here.');
+      $('pairCode').focus();
+    }
+  }
+  return result;
+}
+
+$('androidStart').addEventListener('click', startAndroid);
+
+// ---- Wi-Fi pairing: type the 6-digit code shown on the phone ----
+function pairMessage(text, isError) {
+  $('pairStatus').textContent = text || '';
+  $('pairStatus').classList.toggle('error', Boolean(isError));
+}
+
+let pairing = false;
+async function pairWithCode() {
+  if (pairing) return;
+  const code = $('pairCode').value.trim();
+  if (!/^\d{6}$/.test(code)) { pairMessage('Type the 6 digits shown on the phone.', true); return; }
+  pairing = true;
+  $('androidPair').disabled = true;
+  pairMessage('Pairing...');
+  const result = await window.airplay.androidPair({ address: $('pairAddr').value, code });
+  pairing = false;
+  $('androidPair').disabled = false;
+  log(`${result.text}\n`);
+  if (result.ok) {
+    $('pairCode').value = '';
+    pairMessage('Paired. Starting...');
+    window.airplay.androidQrCancel();
+    await startAndroid();
+    pairMessage('');
+  } else {
+    pairMessage(result.text, true);
+    if (/pairing screen/i.test(result.text)) $('advBox').open = true;   // let them type the address if discovery fails
+  }
+}
+
+$('androidPair').addEventListener('click', pairWithCode);
+$('pairCode').addEventListener('input', () => {
+  $('pairCode').value = $('pairCode').value.replace(/\D/g, '');
+  if ($('pairCode').value.length === 6) pairWithCode();   // pair as soon as the 6th digit is typed
+});
+$('pairCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') pairWithCode(); });
+
+// QR pairing is optional: it starts only while its section is open.
+$('qrBox').addEventListener('toggle', async () => {
+  if (!$('qrBox').open) { window.airplay.androidQrCancel(); return; }
+  $('qrStatus').textContent = 'Preparing the QR code...';
+  const r = await window.airplay.androidQrBegin();
+  if (!r.ok) { $('qrStatus').textContent = r.text; return; }
+  window.NekQR.draw($('qrCanvas'), r.payload, 5);
+  $('qrStatus').textContent = 'Waiting for the phone to scan...';
+});
+
+window.airplay.onAndroidPairResult(async (result) => {
+  log(`${result.text}\n`);
+  if (result.ok) {
+    $('qrBox').open = false;
+    await startAndroid();
+  } else {
+    $('qrStatus').textContent = result.text;
+  }
+});
+
+$('androidStop').addEventListener('click', () => window.airplay.androidStop());
+$('androidLocate').addEventListener('click', async () => {
+  const found = await window.airplay.androidLocate();
+  if (found) log(`Using ${found}\n`);
+});
+// ---- Privacy mode: blur the mirrored screen (button or global hotkey) ----
+function showPrivacy(on) {
+  $('privacy').textContent = on ? 'Privacy mode: ON (click to turn off)' : 'Privacy mode: off';
+  $('privacy').classList.toggle('on', Boolean(on));
+}
+
+function showHotkey(accel) {
+  $('hotkey').value = accel ? accel.replace(/Control/g, 'Ctrl') : '(none, pick one)';
+}
+
+window.airplay.onPrivacy(showPrivacy);
+$('privacy').addEventListener('click', () => window.airplay.togglePrivacy());
+
+const DEFAULT_HOTKEY = 'Control+Alt+P';
+let listening = false;
+
+function hotkeyMessage(text, isError) {
+  $('hotkeyMsg').textContent = text || '';
+  $('hotkeyMsg').classList.toggle('error', Boolean(isError));
+}
+
+function stopListeningUi() {
+  listening = false;
+  $('hotkey').classList.remove('listening');
+  $('hotkeyChange').textContent = 'Change';
+}
+
+// The main process reads the key press and answers with the result.
+window.airplay.onHotkeyResult((r) => {
+  stopListeningUi();
+  if (r.cancel) { showHotkey(r.current); hotkeyMessage(''); return; }
+  if (r.ok) {
+    showHotkey(r.hotkey);
+    hotkeyMessage(r.warning || `Hotkey is now ${r.hotkey.replace(/Control/g, 'Ctrl')}`, Boolean(r.warning));
+  } else {
+    showHotkey(r.current);
+    hotkeyMessage(r.error, true);
+  }
+});
+
+$('hotkeyChange').addEventListener('click', async () => {
+  if (listening) { await window.airplay.cancelHotkeyCapture(); return; }
+  listening = true;
+  $('hotkey').value = 'Press the new keys...';
+  $('hotkey').classList.add('listening');
+  $('hotkeyChange').textContent = 'Cancel';
+  hotkeyMessage('Hold Ctrl, Alt, Shift or Win and press a letter, number or F-key. Esc cancels.');
+  await window.airplay.startHotkeyCapture();
+});
+
+$('hotkeyReset').addEventListener('click', async () => {
+  if (listening) await window.airplay.cancelHotkeyCapture();
+  stopListeningUi();
+  const r = await window.airplay.setPrivacyHotkey(DEFAULT_HOTKEY);
+  if (r.ok) { showHotkey(r.hotkey); hotkeyMessage('Hotkey reset to Ctrl+Alt+P'); }
+  else { showHotkey(r.current); hotkeyMessage(r.error, true); }
+});
+
 // ---- Update button: checks on launch, turns green when a newer release exists ----
 let newVersion = null;
 
@@ -95,13 +241,13 @@ async function checkForUpdate() {
   $('update').classList.toggle('available', Boolean(newVersion));
   $('update').textContent = newVersion ? `Update to ${newVersion}` : 'Check for updates';
   if (info.error) $('updateNote').textContent = `Could not check: ${info.error}`;
-  else $('updateNote').textContent = newVersion ? `You have ${info.current}` : `Version ${info.current} is up to date`;
+  else $('updateNote').textContent = newVersion ? `You have ${info.current}. Click to update; the app restarts by itself.` : `Version ${info.current} is up to date`;
 }
 
 $('update').addEventListener('click', async () => {
   if (!newVersion) { await checkForUpdate(); return; }
   $('update').disabled = true;
-  $('updateNote').textContent = 'Downloading... the installer will open when it is ready.';
+  $('updateNote').textContent = 'Downloading... the app will close, update and reopen by itself.';
   const result = await window.airplay.installUpdate();
   if (!result.ok) {
     $('update').disabled = false;
@@ -110,3 +256,5 @@ $('update').addEventListener('click', async () => {
 });
 
 checkForUpdate();
+// Long-running app: look again every 6 hours (not while an update is downloading).
+setInterval(() => { if (!$('update').disabled) checkForUpdate(); }, 6 * 60 * 60 * 1000);

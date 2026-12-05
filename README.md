@@ -39,6 +39,29 @@ Install Node.js, then in this folder (normal terminal):
 
 Click **Start**. On the iPhone or iPad, open Control Center > Screen Mirroring and pick your receiver name.
 
+## Android phones
+
+AirPlay is Apple-only, so Android is mirrored with [scrcpy](https://github.com/Genymobile/scrcpy). Unzip scrcpy for Windows into a `scrcpy` folder next to the app (or click **Locate scrcpy.exe**; the build script bundles it into the installer if the folder is filled).
+
+No IP addresses to type. The app finds the phone by itself.
+
+1. On the phone: Settings > About phone, tap *Build number* 7 times, then in Developer options turn on **USB debugging** (cable) or **Wireless debugging** (Wi-Fi).
+2. Cable: plug in, accept the prompt on the phone and click **Connect Android phone**.
+3. Wi-Fi, first time only (Android 11+): on the phone open Wireless debugging > *Pair device with pairing code* and keep that screen open. In the app, type the 6 digits into the **Wi-Fi pairing code** box. It pairs as soon as the sixth digit is typed, then starts mirroring.
+4. Wi-Fi, every time after that: turn on Wireless debugging and click **Connect Android phone**. The app discovers the phone and connects.
+
+(Optional: the app can also pair by scanning a QR code, under "Or pair by scanning a QR code instead".)
+
+If both a cable and Wi-Fi phone are found, the cable is used. The "Advanced" section still lets you type an address by hand if discovery is blocked (some routers block device discovery).
+
+Privacy mode (blur) works on the Android window too.
+
+## Build the installer and publish updates
+
+Double-click `build-setup.bat`. It optionally bumps the version, installs dependencies, bundles UxPlay (from MSYS2 if `uxplay\` is missing) and writes `dist\NekAirplay-Setup-<version>.exe`.
+
+To ship an update, create a GitHub release tagged `v<version>` and upload that file. Installed copies compare their version with the latest release, show a green **Update to X** button when it is newer, and update themselves silently and restart when it is clicked.
+
 ## If the iPhone cannot see or connect to the PC
 
 - Both devices must be on the same Wi-Fi. Turn off VPNs. Guest or school networks often block device-to-device traffic; try a home router or a hotspot.

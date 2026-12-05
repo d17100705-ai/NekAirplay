@@ -18,6 +18,36 @@
     #volHead { display: flex; justify-content: space-between; font-size: 13px; color: #aaa; margin-bottom: 4px; }
     #vol { width: 100%; margin: 0; accent-color: #4ade80; }
     #volNote { font-size: 12px; color: #777; margin-top: 4px; }
+    #privWrap { margin: 0 0 14px; padding: 10px; border: 1px solid #2a2e35; border-radius: 6px; }
+    #privWrap label { margin: 10px 0 0; }
+    #privacy.on { background: #f87171; border: 0; border-radius: 4px; color: #000; font-weight: 600; }
+    #hotkeyRow { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14px; }
+    #hotkeyRow input { margin: 0; flex: 1; width: auto; }
+    #hotkeyRow button { margin: 0; }
+    #hotkey.listening { outline: 2px solid #4ade80; }
+    #hotkeyMsg { font-size: 13px; margin-top: 6px; min-height: 16px; color: #4ade80; }
+    #hotkeyMsg.error { color: #f87171; }
+    #privNote { font-size: 12px; color: #777; margin-top: 4px; }
+    #andWrap { margin: 0 0 14px; padding: 10px; border: 1px solid #2a2e35; border-radius: 6px; }
+    #andWrap .title { font-size: 14px; margin-bottom: 8px; }
+    #andWrap details { margin: 0 0 10px; font-size: 13px; color: #aaa; }
+    #andWrap summary { cursor: pointer; margin-bottom: 8px; }
+    #andWrap button { margin-top: 4px; }
+    #androidHow { font-size: 13px; color: #aaa; margin-bottom: 10px; }
+    #pairSteps { margin: 0 0 10px; padding-left: 20px; }
+    #pairBox { margin: 0 0 12px; padding: 10px; border: 1px solid #2a2e35; border-radius: 6px; font-size: 13px; color: #ccc; }
+    #pairTitle { font-weight: 600; margin-bottom: 4px; }
+    #pairHelp { margin-bottom: 8px; }
+    #pairRow { display: flex; gap: 8px; align-items: center; }
+    #pairRow input { margin: 0; width: 140px; font-size: 20px; letter-spacing: 4px; text-align: center; }
+    #pairRow button { margin: 0; }
+    #pairStatus { min-height: 16px; margin-top: 6px; color: #4ade80; white-space: pre-wrap; }
+    #pairStatus.error { color: #f87171; }
+    #qrBox { margin-top: 10px; }
+    #qrCanvas { display: block; margin: 8px 0; border-radius: 4px; }
+    #qrStatus { color: #4ade80; }
+    #androidNote { font-size: 12px; color: #777; margin-top: 6px; }
+    #androidStatus { font-size: 13px; color: #4ade80; margin-top: 6px; }
     #update.available { background: #4ade80; border: 0; border-radius: 4px; color: #000; font-weight: 600; }
     #updateNote { font-size: 12px; color: #999; }
     pre { height: 180px; overflow: auto; background: #000; padding: 10px; font-size: 12px; white-space: pre-wrap; }
@@ -51,6 +81,48 @@
     <div id="volNote">Works together with the iPhone's volume buttons</div>
   </div>
 
+  <div id="privWrap">
+    <button id="privacy">Privacy mode: off</button>
+    <div id="hotkeyRow">
+      <span>Hotkey</span>
+      <input type="text" id="hotkey" readonly>
+      <button id="hotkeyChange">Change</button>
+      <button id="hotkeyReset">Reset</button>
+    </div>
+    <div id="hotkeyMsg"></div>
+    <div id="privNote">Blurs only the mirroring window (not your other windows), for example while you open chats. Click Change, then press the new keys (Esc cancels).</div>
+  </div>
+
+  <div id="andWrap">
+    <div class="title">Android phone (uses scrcpy)</div>
+    <div id="androidHow">Cable: plug in and click Connect. Wi-Fi: pair once with the 6-digit code from the phone, then just click Connect. No IP address needed.</div>
+    <div id="pairBox">
+      <div id="pairTitle">Wi-Fi pairing code</div>
+      <div id="pairHelp">Phone: Settings > Developer options > Wireless debugging > <b>Pair device with pairing code</b>. Keep that screen open, then type the 6 digits it shows:</div>
+      <div id="pairRow">
+        <input type="text" id="pairCode" maxlength="6" inputmode="numeric" placeholder="123456" autocomplete="off">
+        <button id="androidPair">Pair</button>
+      </div>
+      <div id="pairStatus"></div>
+      <details id="qrBox">
+        <summary>Or pair by scanning a QR code instead</summary>
+        <div>Phone: Wireless debugging > <b>Pair device with QR code</b>, then scan:</div>
+        <canvas id="qrCanvas" width="10" height="10"></canvas>
+        <div id="qrStatus"></div>
+      </details>
+    </div>
+    <button id="androidStart">Connect Android phone</button>
+    <button id="androidStop" disabled>Stop</button>
+    <button id="androidLocate">Locate scrcpy.exe</button>
+    <div id="androidStatus"></div>
+    <details id="advBox">
+      <summary>Advanced: type an address instead</summary>
+      <label>Phone address (blank = find automatically) <input type="text" id="androidAddr" placeholder="192.168.1.50:5555"></label>
+      <label>Pairing address (blank = find automatically) <input type="text" id="pairAddr" placeholder="192.168.1.50:37000"></label>
+    </details>
+    <div id="androidNote">Phone: turn on Developer options, then USB debugging (cable) or Wireless debugging (Wi-Fi). Resolution, frame rate and Fullscreen above also apply. Privacy mode blurs this window too.</div>
+  </div>
+
   <p>
     <button id="start">Start</button>
     <button id="stop" disabled>Stop</button>
@@ -62,6 +134,7 @@
   </p>
   <pre id="log"></pre>
 
+  <script src="qr.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>
