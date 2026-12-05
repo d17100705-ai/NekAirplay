@@ -35,6 +35,9 @@
     #andWrap button { margin-top: 4px; }
     #androidHow { font-size: 13px; color: #aaa; margin-bottom: 10px; }
     #pairSteps { margin: 0 0 10px; padding-left: 20px; }
+    #phoneRow { display: flex; gap: 8px; align-items: center; margin: 0 0 10px; font-size: 13px; }
+    #phoneRow select { flex: 1; min-width: 0; }
+    #phoneRow button { margin: 0; }
     #pairBox { margin: 0 0 12px; padding: 10px; border: 1px solid #2a2e35; border-radius: 6px; font-size: 13px; color: #ccc; }
     #pairTitle { font-weight: 600; margin-bottom: 4px; }
     #pairHelp { margin-bottom: 8px; }
@@ -44,7 +47,7 @@
     #pairStatus { min-height: 16px; margin-top: 6px; color: #4ade80; white-space: pre-wrap; }
     #pairStatus.error { color: #f87171; }
     #qrBox { margin-top: 10px; }
-    #qrCanvas { display: block; margin: 8px 0; border-radius: 4px; }
+    #qrCanvas { display: block; margin: 8px 0; border-radius: 4px; max-width: 100%; }
     #qrStatus { color: #4ade80; }
     #androidNote { font-size: 12px; color: #777; margin-top: 6px; }
     #androidStatus { font-size: 13px; color: #4ade80; margin-top: 6px; }
@@ -95,7 +98,7 @@
 
   <div id="andWrap">
     <div class="title">Android phone (uses scrcpy)</div>
-    <div id="androidHow">Cable: plug in and click Connect. Wi-Fi: pair once with the 6-digit code from the phone, then just click Connect. No IP address needed.</div>
+    <div id="androidHow">Cable: plug in and click Connect. Wi-Fi: pair once with the 6-digit code from the phone, then just click Connect. Several phones? Pick yours in the Phone list. No IP address needed.</div>
     <div id="pairBox">
       <div id="pairTitle">Wi-Fi pairing code</div>
       <div id="pairHelp">Phone: Settings > Developer options > Wireless debugging > <b>Pair device with pairing code</b>. Keep that screen open, then type the 6 digits it shows:</div>
@@ -110,6 +113,11 @@
         <canvas id="qrCanvas" width="10" height="10"></canvas>
         <div id="qrStatus"></div>
       </details>
+    </div>
+    <div id="phoneRow">
+      <label for="phoneSel">Phone</label>
+      <select id="phoneSel"><option value="">Automatic</option></select>
+      <button id="phoneRefresh" type="button">Refresh</button>
     </div>
     <button id="androidStart">Connect Android phone</button>
     <button id="androidStop" disabled>Stop</button>

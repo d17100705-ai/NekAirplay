@@ -247,6 +247,7 @@ ipcMain.handle('android:stop', () => android.stop());
 ipcMain.handle('android:pair', (_e, { address, code }) => android.pair(loadSettings().scrcpyPath, address, code));
 ipcMain.handle('android:qr-begin', () => android.qrBegin(loadSettings().scrcpyPath, (r) => send('android-pair-result', r)));
 ipcMain.handle('android:qr-cancel', () => android.qrCancel());
+ipcMain.handle('android:list', () => android.listPhones(loadSettings().scrcpyPath));
 ipcMain.handle('android:locate', async () => {
   const result = await dialog.showOpenDialog(win, {
     title: 'Locate scrcpy.exe',

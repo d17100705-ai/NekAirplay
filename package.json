@@ -1,6 +1,6 @@
 {
   "name": "airplay-receiver",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Nek Airplay: Electron front end for the UxPlay AirPlay mirroring receiver",
   "main": "main.js",
   "scripts": {

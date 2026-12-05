@@ -63,36 +63,79 @@ async function mdnsServices(adb, kind) {
   return parseMdns(r.text).filter((x) => x.kind === kind);
 }
 
-// USB phones are preferred over Wi-Fi ones when both are plugged in / connected.
 const isWifiSerial = (serial) => serial.includes(':') || serial.includes('_adb-tls-connect');
 
-// Finds a phone without the user typing anything: a cable first, then a Wi-Fi phone that was
-// paired once (found through adb's mDNS discovery). Returns { serial } or { error }.
-async function findPhone(adb, log) {
+// Connects to every phone on the network that advertises Wireless debugging (only phones that were
+// paired with this PC accept). `tried` remembers addresses so each is attempted once.
+async function connectDiscovered(adb, tried, log) {
+  for (const svc of await mdnsServices(adb, 'connect')) {
+    if (tried.has(svc.address)) continue;
+    tried.add(svc.address);
+    const r = await runAdb(adb, ['connect', svc.address]);
+    if (log && /connected to/i.test(r.text)) log(`Found a phone on Wi-Fi (${svc.name}).\n`);
+  }
+}
+
+// Ready phones with their model name, one entry per real phone (the same phone can show up twice,
+// for example over USB and over Wi-Fi; the cable entry wins).
+async function readyPhones(adb) {
+  const ready = parseDevices((await runAdb(adb, ['devices'])).text).filter((d) => d.state === 'device');
+  const described = await Promise.all(ready.map(async (d) => {
+    const [model, id] = await Promise.all([
+      runAdb(adb, ['-s', d.serial, 'shell', 'getprop', 'ro.product.model']),
+      runAdb(adb, ['-s', d.serial, 'shell', 'getprop', 'ro.serialno']),
+    ]);
+    const m = model.error ? '' : model.text.split(/\r?\n/)[0].trim();
+    const hw = id.error ? '' : id.text.split(/\r?\n/)[0].trim();
+    return { serial: d.serial, wifi: isWifiSerial(d.serial), model: m || 'Android phone', id: hw || d.serial };
+  }));
+  described.sort((x, y) => Number(x.wifi) - Number(y.wifi));
+  const seen = new Set();
+  return described.filter((x) => (seen.has(x.id) ? false : (seen.add(x.id), true)))
+    .map((x) => ({ serial: x.serial, wifi: x.wifi, label: `${x.model} (${x.wifi ? 'Wi-Fi' : 'USB'})` }));
+}
+
+// For the phone list in the app.
+async function listPhones(savedPath) {
+  const exe = find(savedPath);
+  if (!exe) return { ok: false, phones: [], text: NOT_FOUND };
+  const adb = path.join(path.dirname(exe), 'adb.exe');
+  if (!fs.existsSync(adb)) return { ok: false, phones: [], text: 'adb.exe was not found next to scrcpy.exe.' };
+  await runAdb(adb, ['start-server']);
+  await connectDiscovered(adb, new Set(), null);
+  return { ok: true, phones: await readyPhones(adb) };
+}
+
+// Finds the phone to mirror. `wanted` is the phone picked in the app (empty = automatic). Automatic only
+// goes ahead when exactly one phone is found; with several it asks the person to pick, instead of
+// mirroring somebody else's phone. Returns { serial } or { error }.
+async function findPhone(adb, log, wanted) {
   await runAdb(adb, ['start-server']);
   const tried = new Set();
   let announced = false;
   let sawUnauthorized = false;
   for (let attempt = 0; attempt < 7; attempt++) {
-    const devices = parseDevices((await runAdb(adb, ['devices'])).text);
-    const ready = devices.filter((d) => d.state === 'device');
-    if (ready.length) {
-      ready.sort((a, b) => Number(isWifiSerial(a.serial)) - Number(isWifiSerial(b.serial)));
-      if (ready.length > 1) log(`Found ${ready.length} phones, using ${ready[0].serial}. Unplug or disconnect the others to pick a different one.\n`);
-      return { serial: ready[0].serial };
+    const phones = await readyPhones(adb);
+    if (wanted) {
+      const hit = phones.find((x) => x.serial === wanted);
+      if (hit) return { serial: hit.serial };
+      if (/^[\[\]A-Za-z0-9.:%_-]+:\d+$/.test(wanted) && !tried.has(wanted)) {   // a Wi-Fi phone: try to reconnect
+        tried.add(wanted);
+        await runAdb(adb, ['connect', wanted]);
+        continue;
+      }
+    } else if (phones.length === 1) {
+      return { serial: phones[0].serial };
+    } else if (phones.length > 1) {
+      return { choose: true, error: `Found ${phones.length} phones: ${phones.map((x) => x.label).join(', ')}.\nPick yours in the Phone list, then click Connect again.` };
     }
-    sawUnauthorized = devices.some((d) => d.state === 'unauthorized');
+    sawUnauthorized = parseDevices((await runAdb(adb, ['devices'])).text).some((d) => d.state === 'unauthorized');
     if (!announced) { log('Looking for your phone...\n'); announced = true; }
-
-    // Wi-Fi: connect to any phone that is advertising Wireless debugging on this network.
-    for (const svc of await mdnsServices(adb, 'connect')) {
-      if (tried.has(svc.address)) continue;
-      tried.add(svc.address);
-      log(`Found a phone on Wi-Fi (${svc.name}), connecting...\n`);
-      const r = await runAdb(adb, ['connect', svc.address]);
-      log(`${r.text}\n`);
-    }
+    await connectDiscovered(adb, tried, log);
     await sleep(1200);
+  }
+  if (wanted) {
+    return { choose: true, error: 'The phone you picked is not connected any more. Click Refresh and pick it again, or choose Automatic.' };
   }
   if (sawUnauthorized) {
     return { error: 'The phone is asking for permission. Unlock it and tap Allow on the "Allow USB debugging?" prompt, then try again.' };
@@ -102,7 +145,7 @@ async function findPhone(adb, log) {
     error:
       'No phone found.\n' +
       '- Cable: plug it in and make sure USB debugging is on.\n' +
-      '- Wi-Fi: both devices must be on the same network, Wireless debugging must be on, and the phone must be paired once (open "First time over Wi-Fi?" and type the 6-digit code).',
+      '- Wi-Fi: both devices must be on the same network, Wireless debugging must be on, and the phone must be paired once (type the 6-digit code in the Wi-Fi pairing code box).',
   };
 }
 
@@ -136,8 +179,8 @@ async function start(s, savedPath, log, onStatus) {
     }
     serial = manual;
   } else {
-    const found = await findPhone(adb, log);
-    if (found.error) return { ok: false, error: found.error };
+    const found = await findPhone(adb, log, String(s.androidSerial || '').trim());
+    if (found.error) return { ok: false, error: found.error, needsPair: found.needsPair, choose: found.choose };
     serial = found.serial;
   }
 
@@ -174,6 +217,21 @@ function stop() {
   if (child) child.kill();
 }
 
+// After pairing, connect to the phone that was just paired (same IP as its pairing screen) so that
+// phone, and not another one, is the one that gets mirrored. Returns its adb serial, or '' if not seen yet.
+async function connectPairedPhone(adb, pairingAddress) {
+  const host = String(pairingAddress).replace(/:\d+$/, '');
+  for (let attempt = 0; attempt < 15; attempt++) {
+    const svc = (await mdnsServices(adb, 'connect')).find((x) => x.address.replace(/:\d+$/, '') === host);
+    if (svc) {
+      const c = await runAdb(adb, ['connect', svc.address]);
+      if (/connected to/i.test(c.text)) return svc.address;
+    }
+    await sleep(800);
+  }
+  return '';
+}
+
 // Wireless pairing (Android 11+): "Wireless debugging > Pair device with pairing code" on the phone.
 // The pairing address is found automatically while that screen is open, so only the code is needed.
 async function pair(savedPath, address, code) {
@@ -206,7 +264,9 @@ async function pair(savedPath, address, code) {
     }
   }
   const r = await runAdb(adb, ['pair', address, code]);
-  return { ok: /successfully paired/i.test(r.text), text: r.text || 'No answer from adb.' };
+  const ok = /successfully paired/i.test(r.text);
+  const serial = ok ? await connectPairedPhone(adb, address) : '';
+  return { ok, text: r.text || 'No answer from adb.', serial };
 }
 
 // QR pairing: the phone scans a code shown by the app (Wireless debugging > Pair device with QR code).
@@ -231,12 +291,14 @@ function qrBegin(savedPath, onDone) {
       const svc = (await mdnsServices(adb, 'pairing')).find((x) => x.name === name);
       if (svc) {
         const r = await runAdb(adb, ['pair', svc.address, password]);
-        if (!session.cancelled) onDone({ ok: /successfully paired/i.test(r.text), text: r.text || 'No answer from adb.' });
+        const ok = /successfully paired/i.test(r.text);
+        const serial = ok && !session.cancelled ? await connectPairedPhone(adb, svc.address) : '';
+        if (!session.cancelled) onDone({ ok, text: r.text || 'No answer from adb.', serial });
         break;
       }
       await sleep(1000);
     }
-    if (!session.cancelled && Date.now() >= deadline) onDone({ ok: false, text: 'QR code timed out. Click "Show QR code" to try again.' });
+    if (!session.cancelled && Date.now() >= deadline) onDone({ ok: false, text: 'QR code timed out. Open the QR section again for a new code.' });
     if (qrSession === session) qrSession = null;
   })();
   return { ok: true, payload: `WIFI:T:ADB;S:${name};P:${password};;` };
@@ -246,4 +308,4 @@ function qrCancel() {
   if (qrSession) { qrSession.cancelled = true; qrSession = null; }
 }
 
-module.exports = { start, stop, pair, qrBegin, qrCancel, find, parseDevices, parseMdns, findPhone, isRunning: () => Boolean(child) };
+module.exports = { start, stop, pair, qrBegin, qrCancel, listPhones, find, parseDevices, parseMdns, findPhone, readyPhones, isRunning: () => Boolean(child) };

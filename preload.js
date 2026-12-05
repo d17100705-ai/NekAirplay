@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('airplay', {
   androidQrBegin: () => ipcRenderer.invoke('android:qr-begin'),
   androidQrCancel: () => ipcRenderer.invoke('android:qr-cancel'),
   onAndroidPairResult: (fn) => ipcRenderer.on('android-pair-result', (_e, r) => fn(r)),
+  androidList: () => ipcRenderer.invoke('android:list'),
   androidLocate: () => ipcRenderer.invoke('android:locate'),
   onAndroidStatus: (fn) => ipcRenderer.on('android-status', (_e, running) => fn(running)),
   onLog: (fn) => ipcRenderer.on('log', (_e, text) => fn(text)),

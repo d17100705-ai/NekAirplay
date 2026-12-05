@@ -95,10 +95,30 @@ function setAndroidRunning(running) {
 
 window.airplay.onAndroidStatus(setAndroidRunning);
 
+async function refreshPhones(select) {
+  const keep = select === undefined ? $('phoneSel').value : select;
+  const r = await window.airplay.androidList();
+  const sel = $('phoneSel');
+  sel.innerHTML = '';
+  sel.add(new Option('Automatic', ''));
+  (r.phones || []).forEach((p) => sel.add(new Option(p.label, p.serial)));
+  sel.value = [...sel.options].some((o) => o.value === keep) ? keep : '';
+  return r;
+}
+
+$('phoneRefresh').addEventListener('click', async () => {
+  $('phoneRefresh').disabled = true;
+  const r = await refreshPhones();
+  $('phoneRefresh').disabled = false;
+  log(r.phones && r.phones.length ? `Found: ${r.phones.map((p) => p.label).join(', ')}\n` : `${r.text || 'No phones found yet.'}\n`);
+});
+
 async function startAndroid() {
-  const result = await window.airplay.androidStart({ ...readForm(), androidAddress: $('androidAddr').value });
+  const result = await window.airplay.androidStart({ ...readForm(), androidAddress: $('androidAddr').value, androidSerial: $('phoneSel').value });
   if (!result.ok) {
     log(`${result.error}\n`);
+    pairMessage(String(result.error).split('\n')[0], true);
+    if (result.choose) await refreshPhones();   // several phones: show them in the list
     if (result.needsPair) {   // nothing found: ask for the pairing code
       pairMessage('Not paired yet? Open "Pair device with pairing code" on the phone and type the 6 digits here.');
       $('pairCode').focus();
@@ -130,7 +150,7 @@ async function pairWithCode() {
   if (result.ok) {
     $('pairCode').value = '';
     pairMessage('Paired. Starting...');
-    window.airplay.androidQrCancel();
+    await refreshPhones(result.serial || '');   // pick the phone we just paired
     await startAndroid();
     pairMessage('');
   } else {
@@ -146,24 +166,24 @@ $('pairCode').addEventListener('input', () => {
 });
 $('pairCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') pairWithCode(); });
 
-// QR pairing is optional: it starts only while its section is open.
+// QR pairing is optional: it runs only while its section is open.
 $('qrBox').addEventListener('toggle', async () => {
   if (!$('qrBox').open) { window.airplay.androidQrCancel(); return; }
   $('qrStatus').textContent = 'Preparing the QR code...';
   const r = await window.airplay.androidQrBegin();
   if (!r.ok) { $('qrStatus').textContent = r.text; return; }
-  window.NekQR.draw($('qrCanvas'), r.payload, 5);
+  window.NekQR.draw($('qrCanvas'), r.payload, 8);
   $('qrStatus').textContent = 'Waiting for the phone to scan...';
 });
 
 window.airplay.onAndroidPairResult(async (result) => {
   log(`${result.text}\n`);
-  if (result.ok) {
-    $('qrBox').open = false;
-    await startAndroid();
-  } else {
-    $('qrStatus').textContent = result.text;
-  }
+  if (!result.ok) { $('qrStatus').textContent = result.text; return; }
+  $('qrStatus').textContent = 'Paired. Starting the mirror...';
+  await refreshPhones(result.serial || '');   // select the phone we just paired
+  const started = await startAndroid();
+  if (started.ok) { $('qrBox').open = false; pairMessage(''); }
+  else $('qrStatus').textContent = String(started.error).split('\n')[0];
 });
 
 $('androidStop').addEventListener('click', () => window.airplay.androidStop());

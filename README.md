@@ -50,9 +50,11 @@ No IP addresses to type. The app finds the phone by itself.
 3. Wi-Fi, first time only (Android 11+): on the phone open Wireless debugging > *Pair device with pairing code* and keep that screen open. In the app, type the 6 digits into the **Wi-Fi pairing code** box. It pairs as soon as the sixth digit is typed, then starts mirroring.
 4. Wi-Fi, every time after that: turn on Wireless debugging and click **Connect Android phone**. The app discovers the phone and connects.
 
-(Optional: the app can also pair by scanning a QR code, under "Or pair by scanning a QR code instead".)
+(Optional: scan a QR code instead, under "Or pair by scanning a QR code instead": phone > Wireless debugging > *Pair device with QR code*.)
 
-If both a cable and Wi-Fi phone are found, the cable is used. The "Advanced" section still lets you type an address by hand if discovery is blocked (some routers block device discovery).
+If more than one phone is found, the app asks you to pick yours in the **Phone** list (click **Refresh** to update it). After you pair with the code, the phone you just paired is selected for you.
+
+The "Advanced" section still lets you type an address by hand if discovery is blocked (some routers block device discovery).
 
 Privacy mode (blur) works on the Android window too.
 
