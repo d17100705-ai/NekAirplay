@@ -219,7 +219,8 @@ function stopListeningUi() {
 }
 
 // The main process reads the key press and answers with the result.
-window.airplay.onHotkeyResult((r) => {
+function handleHotkeyResult(r) {
+  if (r.retry) { hotkeyMessage(r.error, true); return; }   // still listening: wrong keys, try again
   stopListeningUi();
   if (r.cancel) { showHotkey(r.current); hotkeyMessage(''); return; }
   if (r.ok) {
@@ -229,7 +230,33 @@ window.airplay.onHotkeyResult((r) => {
     showHotkey(r.current);
     hotkeyMessage(r.error, true);
   }
-});
+}
+window.airplay.onHotkeyResult(handleHotkeyResult);
+
+// Backup: if the main process does not report the key press, read it in the page instead.
+// (When the main process does handle a key it blocks it from reaching the page, so this never runs twice.)
+window.addEventListener('keydown', async (e) => {
+  if (!listening) return;
+  e.preventDefault();
+  if (e.key === 'Escape') { await window.airplay.cancelHotkeyCapture(); return; }
+  let key = null;
+  if (/^[a-zA-Z0-9]$/.test(e.key)) key = e.key.toUpperCase();
+  else if (/^Key[A-Z]$/.test(e.code)) key = e.code.slice(3);
+  else if (/^Digit\d$/.test(e.code)) key = e.code.slice(5);
+  else if (/^F\d{1,2}$/.test(e.code)) key = e.code;
+  else if (e.code === 'Space') key = 'Space';
+  if (!key) return;   // only a modifier so far: keep waiting
+  if (!e.ctrlKey && !e.altKey && !e.metaKey) {
+    hotkeyMessage('Hold Ctrl, Alt or Win as well, so the hotkey does not break normal typing.', true);
+    return;
+  }
+  const mods = [];
+  if (e.ctrlKey) mods.push('Control');
+  if (e.altKey) mods.push('Alt');
+  if (e.shiftKey) mods.push('Shift');
+  if (e.metaKey) mods.push('Super');
+  handleHotkeyResult(await window.airplay.setPrivacyHotkey([...mods, key].join('+')));
+}, true);
 
 $('hotkeyChange').addEventListener('click', async () => {
   if (listening) { await window.airplay.cancelHotkeyCapture(); return; }

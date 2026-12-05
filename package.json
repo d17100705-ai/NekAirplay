@@ -12,7 +12,8 @@
   },
   "devDependencies": {
     "electron": "^45.6.1",
-    "electron-builder": "^25.1.8"
+    "electron-builder": "^25.1.8",
+    "rcedit": "^4.0.1"
   },
   "author": "Uniqq",
   "build": {
@@ -62,7 +63,8 @@
         "from": "scrcpy",
         "to": "scrcpy"
       }
-    ]
+    ],
+    "afterPack": "scripts/set-exe-icon.js"
   },
   "productName": "Nek Airplay"
 }

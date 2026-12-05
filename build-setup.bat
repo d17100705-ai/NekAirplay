@@ -39,7 +39,10 @@ echo Building version %VERSION%
 echo.
 
 rem ---- 3. Dependencies ----
-if not exist "node_modules\electron-builder" (
+set "NEEDINSTALL="
+if not exist "node_modules\electron-builder" set "NEEDINSTALL=1"
+if not exist "node_modules\rcedit" set "NEEDINSTALL=1"
+if defined NEEDINSTALL (
   echo Installing dependencies...
   call npm install
   if errorlevel 1 goto :fail

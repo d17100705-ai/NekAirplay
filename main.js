@@ -13,7 +13,8 @@ const DEFAULT_UXPLAY = 'C:\\msys64\\ucrt64\\bin\\uxplay.exe';
 let win = null;
 let receiver = null;
 const DEFAULT_PRIVACY_HOTKEY = 'Control+Alt+P';
-const HOTKEY_RE = /^((Control|Alt|Shift|Super)\+)+([A-Z0-9]|F\d{1,2}|Space)$/;
+// Needs Ctrl, Alt or Win (Shift alone would hijack normal typing system-wide).
+const HOTKEY_RE = /^(?=(?:[A-Za-z]+\+)*(?:Control|Alt|Super)\+)((Control|Alt|Shift|Super)\+)+([A-Z0-9]|F\d{1,2}|Space)$/;
 let privacyHotkey = null;   // the accelerator that is currently registered, or null
 let hotkeyWarning = '';
 
@@ -129,12 +130,20 @@ function onWindowInput(event, input) {
   if (input.shift) mods.push('Shift');
   if (input.meta) mods.push('Super');
   const code = String(input.code || '');
+  const typed = String(input.key || '');
   let key = null;
-  if (/^Key[A-Z]$/.test(code)) key = code.slice(3);
+  // Prefer the character the key types, so other keyboard layouts (AZERTY, QWERTZ...) register
+  // the key that was actually pressed; fall back to the physical key position.
+  if (/^[a-zA-Z0-9]$/.test(typed)) key = typed.toUpperCase();
+  else if (/^Key[A-Z]$/.test(code)) key = code.slice(3);
   else if (/^Digit\d$/.test(code)) key = code.slice(5);
   else if (/^F\d{1,2}$/.test(code)) key = code;
   else if (code === 'Space') key = 'Space';
-  if (!key || mods.length === 0) return;   // keep waiting for a modifier plus a key
+  if (!key) return;   // keep waiting for a real key
+  if (!input.control && !input.alt && !input.meta) {
+    send('privacy:hotkey-result', { ok: false, error: 'Hold Ctrl, Alt or Win as well, so the hotkey does not break normal typing.', current: privacyHotkey, retry: true });
+    return;
+  }
   send('privacy:hotkey-result', applyHotkey([...mods, key].join('+')));
 }
 
