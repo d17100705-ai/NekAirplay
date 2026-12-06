@@ -2,16 +2,46 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
   <title>Privacy mode</title>
   <style>
-    /* Starts nearly opaque, so nothing is readable until Windows confirms the blur is on. */
+    /* Default look (used when the cover is part of the mirror window, so it shows in screen shares):
+       a solid, soft "frosted" panel. Solid on purpose: nothing behind it can be read. */
     html { background: transparent; }
     html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; }
-    body { background: rgb(20, 22, 26); display: flex; align-items: center; justify-content: center;
-           font: 600 18px "Segoe UI", sans-serif; color: rgba(255, 255, 255, 0.75); }
+    body { position: relative; display: flex; align-items: center; justify-content: center;
+           background: #171126; font: 600 20px "Segoe UI", sans-serif; color: rgba(255, 255, 255, 0.9); }
+    .blobs { position: absolute; inset: 0; filter: blur(70px) saturate(1.25); }
+    .blobs i { position: absolute; border-radius: 50%; }
+    .blobs i:nth-child(1) { width: 62%; height: 72%; left: -12%; top: -18%; background: #7c3aed; }
+    .blobs i:nth-child(2) { width: 56%; height: 66%; right: -12%; bottom: -22%; background: #db2777; }
+    .blobs i:nth-child(3) { width: 34%; height: 40%; left: 36%; top: 32%; background: #5b6cff; opacity: .7; }
+    .label { position: relative; display: flex; align-items: center; gap: 12px; padding: 14px 22px; border-radius: 16px; max-width: 80%; text-align: center; overflow-wrap: anywhere;
+             background: rgba(255, 255, 255, 0.10); border: 1px solid rgba(255, 255, 255, 0.18); }
+    .label svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+    /* Plain dark cover (setting: Dark). */
+    html.dark body { background: rgb(20, 22, 26); }
+    html.dark .blobs { display: none; }
+    html.dark .label { background: none; border: 0; }
+
+    /* Cover with the person's own picture (setting: My picture). */
+    html.image body { background-color: #000; background-size: cover; background-position: center; background-repeat: no-repeat; }
+    html.image .blobs { display: none; }
+    html.image .label { background: rgba(0, 0, 0, 0.5); border: 0; }
+    html.image.notext .label { display: none; }   /* no custom text: show the picture alone */
+
+    /* Floating cover with the real Windows blur (only you see it, not screen shares). */
     html.blur body { background: rgba(20, 22, 26, 0.45); }
+    html.blur .blobs { display: none; }
+    html.blur .label { background: none; border: 0; }
   </style>
 </head>
-<body>Privacy mode</body>
+<body>
+  <div class="blobs"><i></i><i></i><i></i></div>
+  <div class="label">
+    <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+    <span id="labelText">Privacy mode</span>
+  </div>
+</body>
 </html>

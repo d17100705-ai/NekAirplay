@@ -37,6 +37,13 @@ window.airplay.getSettings().then((saved) => {
   showPrivacy(saved.privacyOn);
   setAndroidRunning(saved.androidRunning);
   showHotkey(saved.privacyHotkey);
+  $('privEmbed').checked = saved.privacyInStream !== false;
+  $('privText').value = saved.privacyText || '';
+  hasCover = Boolean(saved.privacyImage);
+  $('privStyle').value = ['dark', 'image'].includes(saved.privacyStyle) ? saved.privacyStyle : 'frosted';
+  if ($('privStyle').value === 'image' && !hasCover) $('privStyle').value = 'frosted';
+  lastStyle = $('privStyle').value;
+  syncCoverUi();
 });
 
 $('start').addEventListener('click', async () => {
@@ -203,6 +210,59 @@ function showHotkey(accel) {
 
 window.airplay.onPrivacy(showPrivacy);
 $('privacy').addEventListener('click', () => window.airplay.togglePrivacy());
+// Custom text on the cover (saved a moment after typing stops)
+let textTimer = null;
+$('privText').addEventListener('input', () => {
+  clearTimeout(textTimer);
+  textTimer = setTimeout(() => window.airplay.setPrivacyText($('privText').value), 250);
+});
+
+// Cover style, including the person's own picture
+let hasCover = false;
+let lastStyle = 'frosted';
+
+function syncCoverUi() {
+  $('coverImgRow').style.display = $('privStyle').value === 'image' ? 'flex' : 'none';
+  $('coverPick').textContent = hasCover ? 'Change picture...' : 'Choose picture...';
+  $('coverClear').disabled = !hasCover;
+}
+
+function coverMessage(text, isError) {
+  $('coverMsg').textContent = text || '';
+  $('coverMsg').style.color = isError ? 'var(--err)' : 'var(--ok)';
+}
+
+async function pickCover() {
+  const r = await window.airplay.pickPrivacyImage();
+  if (r.ok) { hasCover = true; coverMessage('Picture saved'); }
+  else if (r.error) coverMessage(r.error, true);
+  syncCoverUi();
+  return Boolean(r.ok);
+}
+
+$('privStyle').addEventListener('change', async () => {
+  if ($('privStyle').value === 'image' && !hasCover && !(await pickCover())) {
+    $('privStyle').value = lastStyle;   // no picture chosen: keep the previous style
+    syncCoverUi();
+    return;
+  }
+  lastStyle = $('privStyle').value;
+  window.airplay.setPrivacyStyle(lastStyle);
+  syncCoverUi();
+});
+$('coverPick').addEventListener('click', pickCover);
+$('coverClear').addEventListener('click', async () => {
+  await window.airplay.clearPrivacyImage();
+  hasCover = false;
+  coverMessage('');
+  if ($('privStyle').value === 'image') {
+    $('privStyle').value = 'frosted';
+    lastStyle = 'frosted';
+    window.airplay.setPrivacyStyle('frosted');
+  }
+  syncCoverUi();
+});
+$('privEmbed').addEventListener('change', () => window.airplay.setPrivacyInStream($('privEmbed').checked));
 
 const DEFAULT_HOTKEY = 'Control+Alt+P';
 let listening = false;

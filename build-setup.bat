@@ -21,20 +21,13 @@ echo Current version in package.json: %VERSION%
 echo.
 :askversion
 set "NEWVER="
-set /p "NEWVER=Enter the version to build, like 1.0.0: "
-if not defined NEWVER goto :askversion
-echo %NEWVER%| findstr /r /x "[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*" >nul
-if errorlevel 1 (
-  echo Invalid version. Use three numbers separated by dots, for example 1.0.0
-  goto :askversion
-)
-call npm version "%NEWVER%" --no-git-tag-version --allow-same-version >nul
+set /p "NEWVER=Enter the version to build (press Enter to keep %VERSION%): "
+if not defined NEWVER set "NEWVER=%VERSION%"
+rem Saves it into package.json so the build, the installer name and the in-app updater all use it
+node "%~dp0scripts\set-version.js" "%NEWVER%"
+if errorlevel 2 goto :askversion
 if errorlevel 1 goto :fail
 for /f "delims=" %%v in ('node -p "require('./package.json').version"') do set "VERSION=%%v"
-if not "%VERSION%"=="%NEWVER%" (
-  echo ERROR: could not set the version to %NEWVER%.
-  goto :fail
-)
 echo Building version %VERSION%
 echo.
 

@@ -144,6 +144,22 @@
   <div id="privWrap">
     <div class="card-title">Privacy</div>
     <button id="privacy">Privacy mode: off</button>
+    <label class="check" style="margin-top:12px"><input type="checkbox" id="privEmbed" checked> <span>Also hide it in screen shares <small>Discord, OBS, Teams (window capture)</small></span></label>
+    <label style="margin-top:12px">Cover style in screen shares
+      <select id="privStyle">
+        <option value="frosted">Frosted (soft purple glow)</option>
+        <option value="dark">Dark (plain)</option>
+        <option value="image">My picture</option>
+      </select>
+    </label>
+    <label style="margin-top:12px">Text on the cover
+      <input type="text" id="privText" maxlength="60" placeholder="Privacy mode">
+    </label>
+    <div id="coverImgRow" style="display:none; align-items:center; gap:8px; margin-top:10px; flex-wrap:wrap">
+      <button id="coverPick" type="button">Choose picture...</button>
+      <button id="coverClear" type="button" disabled>Remove</button>
+      <span id="coverMsg"></span>
+    </div>
     <div id="hotkeyRow">
       <span>Hotkey</span>
       <input type="text" id="hotkey" readonly>
@@ -151,7 +167,7 @@
       <button id="hotkeyReset">Reset</button>
     </div>
     <div id="hotkeyMsg"></div>
-    <div id="privNote">Blurs only the mirroring window (not your other windows), for example while you open chats. Click Change, then press the new keys (Esc cancels).</div>
+    <div id="privNote">Covers only the mirroring window (not your other windows), for example while you open chats. With “Also hide it in screen shares” on, people watching your stream see the cover too. Click Change, then press the new keys (Esc cancels).</div>
   </div>
 
   <div id="andWrap">

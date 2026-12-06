@@ -228,6 +228,7 @@ function start(settings) {
 }
 
 function stop() {
+  privacy.release();   // detach the privacy cover before the mirror window it may sit inside goes away
   if (receiver) receiver.kill();
 }
 
@@ -237,9 +238,40 @@ ipcMain.handle('settings:get', () => ({
   androidRunning: android.isRunning(),
   privacyOn: privacy.isOn(),
   privacyHotkey,
+  privacyInStream: loadSettings().privacyInStream !== false,
+  privacyStyle: ['dark', 'image'].includes(loadSettings().privacyStyle) ? loadSettings().privacyStyle : 'frosted',
+  privacyImage: privacy.hasImage(),
+  privacyText: loadSettings().privacyText || '',
 }));
 ipcMain.handle('privacy:set', (_e, on) => privacy.set(on));
 ipcMain.handle('privacy:toggle', () => privacy.toggle());
+ipcMain.handle('privacy:style', (_e, value) => {
+  const style = ['dark', 'image'].includes(value) ? value : 'frosted';
+  privacy.setStyle(style);
+  try { saveSettings({ ...loadSettings(), privacyStyle: style }); } catch { /* ignore */ }
+  return style;
+});
+ipcMain.handle('privacy:text', (_e, value) => {
+  const text = String(value || '').slice(0, 60);
+  privacy.setText(text);
+  try { saveSettings({ ...loadSettings(), privacyText: text }); } catch { /* ignore */ }
+  return text;
+});
+ipcMain.handle('privacy:pick-image', async () => {
+  const r = await dialog.showOpenDialog(win, {
+    title: 'Choose a picture for privacy mode',
+    properties: ['openFile'],
+    filters: [{ name: 'Pictures', extensions: ['png', 'jpg', 'jpeg'] }],
+  });
+  if (r.canceled || !r.filePaths[0]) return { ok: false };
+  return privacy.importImage(r.filePaths[0]);
+});
+ipcMain.handle('privacy:clear-image', () => { privacy.clearImage(); return true; });
+ipcMain.handle('privacy:embed', (_e, value) => {
+  privacy.setEmbed(value);
+  try { saveSettings({ ...loadSettings(), privacyInStream: Boolean(value) }); } catch { /* ignore */ }
+  return Boolean(value);
+});
 ipcMain.handle('privacy:hotkey', (_e, accel) => applyHotkey(String(accel)));
 // "Change" button: the next key combination pressed in the app window becomes the hotkey.
 ipcMain.handle('privacy:capture-start', () => {
@@ -329,6 +361,10 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', () => win && win.focus());
   app.whenReady().then(() => {
     createWindow();
+    privacy.setEmbed(loadSettings().privacyInStream !== false);
+    privacy.setText(loadSettings().privacyText);
+    privacy.loadImage();
+    privacy.setStyle(loadSettings().privacyStyle);
     privacy.init((on) => send('privacy', on), (text) => send('log', `${text}\n`));
     const wanted = loadSettings().privacyHotkey || DEFAULT_PRIVACY_HOTKEY;
     if (!bindPrivacyHotkey(wanted)) {
@@ -338,5 +374,6 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', () => { stop(); android.stop(); android.qrCancel(); volume.dispose(); privacy.dispose(); });
   app.on('will-quit', () => globalShortcut.unregisterAll());
   setInterval(() => { if (receiver) volume.reapply((t) => send('log', t)); }, 2000);
+  setInterval(() => { if (receiver || android.isRunning()) privacy.brand('Nek Airplay', 'Nek Airplay - Android'); }, 1000);   // title + logo on the mirror windows
   app.on('window-all-closed', () => app.quit());
 }

@@ -186,7 +186,7 @@ async function start(s, savedPath, log, onStatus) {
 
   const size = [1280, 1920, 2560].includes(Number(String(s.resolution).split('x')[0])) ? Number(String(s.resolution).split('x')[0]) : 1920;
   const fps = [30, 60].includes(Number(s.fps)) ? Number(s.fps) : 30;
-  const args = ['--window-title=Nek Android', `--max-size=${size}`, `--max-fps=${fps}`];
+  const args = ['--window-title=Nek Airplay - Android', `--max-size=${size}`, `--max-fps=${fps}`];
   args.push(`--serial=${serial}`);
   if (s.fullscreen) args.push('--fullscreen');
 

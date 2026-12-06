@@ -7,7 +7,7 @@
 //
 // A small hidden PowerShell process (same idea as volume.js) does the Windows-specific parts:
 // finding UxPlay's window, stacking the cover right above it, and switching on the blur.
-const { BrowserWindow, screen, app } = require('electron');
+const { BrowserWindow, screen, app, nativeImage } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -42,6 +42,15 @@ public class WinRect {
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
   [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
   [DllImport("user32.dll")] static extern int SetWindowCompositionAttribute(IntPtr h, ref WCAD data);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageTimeoutW")] static extern IntPtr SendMessageTimeoutText(IntPtr h, uint msg, IntPtr w, string l, uint flags, uint timeout, out IntPtr result);
+  [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")] static extern IntPtr SendMessageTimeoutPtr(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadImage(IntPtr inst, string name, uint type, int cx, int cy, uint flags);
+  [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+  [DllImport("user32.dll")] static extern IntPtr SetParent(IntPtr child, IntPtr parent);
+  [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
+  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int index, int value);
 
   const uint NOSIZE_NOMOVE_NOACTIVATE = 0x0001 | 0x0002 | 0x0010;
   static HashSet<uint> pids = new HashSet<uint>();
@@ -79,9 +88,77 @@ public class WinRect {
     }
   }
 
+  static IntPtr iconSmall = IntPtr.Zero, iconBig = IntPtr.Zero;
+  static string iconFor = "";
+  static HashSet<long> iconDone = new HashSet<long>();
+
+  // Give the mirror windows this app's name and logo (UxPlay shows "Direct3D11 renderer" and a
+  // default icon, scrcpy its own icon). Safe to call repeatedly: only changes what is not already right.
+  public static string Brand(string uxTitle, string androidTitle, string iconPath) {
+    Dictionary<uint, string> mine = new Dictionary<uint, string>();
+    foreach (Process p in Process.GetProcessesByName("uxplay")) { mine[(uint)p.Id] = uxTitle; p.Dispose(); }
+    foreach (Process p in Process.GetProcessesByName("scrcpy")) { mine[(uint)p.Id] = androidTitle; p.Dispose(); }
+    if (mine.Count == 0) return "nobrand";
+    if (iconPath.Length > 0 && iconPath != iconFor && System.IO.File.Exists(iconPath)) {
+      iconSmall = LoadImage(IntPtr.Zero, iconPath, 1, GetSystemMetrics(49), GetSystemMetrics(50), 0x10);
+      iconBig = LoadImage(IntPtr.Zero, iconPath, 1, GetSystemMetrics(11), GetSystemMetrics(12), 0x10);
+      iconFor = iconPath;
+      iconDone.Clear();
+    }
+    int count = 0;
+    EnumWindows(delegate(IntPtr h, IntPtr l) {
+      if (!IsWindowVisible(h)) return true;
+      uint pid;
+      GetWindowThreadProcessId(h, out pid);
+      string title;
+      if (!mine.TryGetValue(pid, out title)) return true;
+      StringBuilder sb = new StringBuilder(256);
+      GetClassName(h, sb, 256);
+      string cls = sb.ToString();
+      if (cls == "ConsoleWindowClass" || cls == "PseudoConsoleWindow" || cls == "CASCADIA_HOSTING_WINDOW_CLASS") return true;
+      IntPtr res;
+      StringBuilder t = new StringBuilder(256);
+      GetWindowText(h, t, 256);
+      if (t.ToString() != title) SendMessageTimeoutText(h, 0x000C, IntPtr.Zero, title, 2, 500, out res);   // WM_SETTEXT
+      if (iconSmall != IntPtr.Zero && !iconDone.Contains(h.ToInt64())) {
+        SendMessageTimeoutPtr(h, 0x0080, IntPtr.Zero, iconSmall, 2, 500, out res);                 // WM_SETICON, small
+        SendMessageTimeoutPtr(h, 0x0080, new IntPtr(1), iconBig, 2, 500, out res);                 // WM_SETICON, big
+        iconDone.Add(h.ToInt64());
+      }
+      count++;
+      return true;
+    }, IntPtr.Zero);
+    return count > 0 ? "branded" : "nobrand";
+  }
+
+  // Make the cover a child window of the mirror window, so it is part of that window's own
+  // picture and therefore also appears when the window is shared (Discord window capture etc.).
+  static bool Embed(IntPtr overlay, IntPtr target) {
+    if (GetParent(overlay) != target) {
+      int style = GetWindowLong(overlay, -16);                          // GWL_STYLE
+      SetWindowLong(overlay, -16, (style & ~unchecked((int)0x80000000)) | 0x40000000); // popup -> child
+      SetParent(overlay, target);
+      if (GetParent(overlay) != target) { Detach(overlay); return false; }
+    }
+    RECT c;
+    if (!GetClientRect(target, out c)) return false;
+    // HWND_TOP, no activation, show, apply the new frame style
+    SetWindowPos(overlay, IntPtr.Zero, 0, 0, c.R - c.L, c.B - c.T, 0x0010 | 0x0040 | 0x0020);
+    return true;
+  }
+
+  // Back to a normal top-level window (done before the cover is hidden or the mirror window closes).
+  public static string Detach(IntPtr overlay) {
+    if (overlay == IntPtr.Zero || GetParent(overlay) == IntPtr.Zero) return "detached";
+    SetParent(overlay, IntPtr.Zero);
+    int style = GetWindowLong(overlay, -16);
+    SetWindowLong(overlay, -16, (style & ~0x40000000) | unchecked((int)0x80000000)); // child -> popup
+    return "detached";
+  }
+
   // Largest visible, non-minimized window of those processes that is not a console window.
-  // Also stacks the cover above it. Returns "rect left top right bottom" or "none".
-  public static string Find(string processNames, IntPtr overlay) {
+  // Also stacks the cover above it. Returns "rect left top right bottom", "embedded" or "none".
+  public static string Find(string processNames, IntPtr overlay, bool embed) {
     RefreshPids(processNames);
     if (pids.Count == 0) return "none";
 
@@ -105,7 +182,8 @@ public class WinRect {
     }, IntPtr.Zero);
 
     if (bestWnd == IntPtr.Zero) return "none";
-    if (overlay != IntPtr.Zero) Stack(overlay, bestWnd);
+    if (embed && overlay != IntPtr.Zero && Embed(overlay, bestWnd)) return "embedded";
+    if (overlay != IntPtr.Zero) { Detach(overlay); Stack(overlay, bestWnd); }
     return "rect " + best.L + " " + best.T + " " + best.R + " " + best.B;
   }
 
@@ -143,8 +221,13 @@ while ($true) {
   if ($line -eq $null) { break }
   $p = $line.Split(' ')
   try {
-    if ($p[0] -eq 'q') {
-      Write-Output ([WinRect]::Find('uxplay,scrcpy', [IntPtr][Int64]$p[1]))
+    if ($line.StartsWith('brand|')) {
+      $b = $line.Split('|')
+      Write-Output ([WinRect]::Brand($b[1], $b[2], $b[3]))
+    } elseif ($p[0] -eq 'q') {
+      Write-Output ([WinRect]::Find('uxplay,scrcpy', [IntPtr][Int64]$p[1], ($p[2] -eq '1')))
+    } elseif ($p[0] -eq 'detach') {
+      Write-Output ([WinRect]::Detach([IntPtr][Int64]$p[1]))
     } elseif ($p[0] -eq 'blur') {
       Write-Output ([WinRect]::Blur([IntPtr][Int64]$p[1], [int]$p[2]))
     }
@@ -161,6 +244,13 @@ let blurOk = false;      // true once Windows confirmed the blur on the cover
 let reply = null;        // latest answer from the helper: { type: 'rect' | 'none', rect }
 let noneSince = 0;
 let on = false;
+let embedMode = true;    // true: cover is part of the mirror window, so screen shares show it
+let coverStyle = 'frosted';   // 'frosted', 'dark' or 'image': look of the cover when it is inside the mirror window
+let coverText = '';           // the person's own text on the cover (empty = "Privacy mode")
+let coverImage = null;        // data URL of the person's own picture, if they chose one
+let overlayOpaque = false;   // the cover window is opaque (used when it lives inside the mirror window)
+let announced = false;       // log the attach / fallback result once per time privacy mode is turned on
+let embedded = false;    // true while the cover really is a child of the mirror window
 let timer = null;
 let lastKey = '';
 let listener = () => {};
@@ -173,14 +263,25 @@ function hwndOf(win) {
 
 function showBlurLook() {
   if (overlay && !overlay.isDestroyed()) {
+    const floating = blurOk && !embedded;            // real Windows blur, only you see it
+    const useImage = coverStyle === 'image' && Boolean(coverImage) && !floating;
+    const custom = coverText.trim();
     overlay.webContents
-      .executeJavaScript(`document.documentElement.classList.toggle('blur', ${blurOk})`)
+      .executeJavaScript(`(function () {
+        var c = document.documentElement.classList;
+        c.toggle('blur', ${floating});
+        c.toggle('dark', ${coverStyle === 'dark'});
+        c.toggle('image', ${useImage});
+        c.toggle('notext', ${useImage && !custom});
+        document.getElementById('labelText').textContent = ${JSON.stringify(custom || 'Privacy mode')};
+        document.body.style.backgroundImage = ${useImage ? `'url(' + ${JSON.stringify(coverImage)} + ')'` : "''"};
+      })()`)
       .catch(() => {});
   }
 }
 
 function requestBlur() {
-  if (helper && ready && overlay && !overlay.isDestroyed() && helper.stdin.writable) {
+  if (!overlayOpaque && helper && ready && overlay && !overlay.isDestroyed() && helper.stdin.writable) {
     helper.stdin.write(`blur ${overlayHwnd} ${Number(BLUR_TINT)}\n`);
   }
 }
@@ -214,6 +315,18 @@ function ensureHelper() {
         const [l, t, r, b] = m.slice(1).map(Number);
         reply = { type: 'rect', rect: { x: l, y: t, width: r - l, height: b - t } };
         noneSince = 0;
+        if (embedMode && on && !announced) {
+          announced = true;
+          notify('Privacy mode: could not attach the cover to the mirror window, so it sits on top instead. You see it, but screen shares may not.');
+        }
+        if (embedded) { embedded = false; showBlurLook(); }
+      } else if (line === 'embedded') {
+        reply = { type: 'embedded' };
+        noneSince = 0;
+        if (!announced) { announced = true; notify('Privacy mode: the cover is attached to the mirror window, so screen shares show it too.'); }
+        if (!embedded) { embedded = true; showBlurLook(); }
+      } else if (line === 'detached') {
+        embedded = false;
       } else if (line === 'none') {
         reply = { type: 'none' };
         if (!noneSince) noneSince = Date.now();
@@ -234,10 +347,16 @@ function ensureHelper() {
 
 function ensureOverlay() {
   if (overlay && !overlay.isDestroyed()) return overlay;
+  // A transparent window is needed for the see-through Windows blur (floating mode). Inside the
+  // mirror window the cover is a plain opaque window: more reliable as a child window, and its
+  // colors always show.
+  overlayOpaque = embedMode;
+  blurOk = false;
   overlay = new BrowserWindow({
     show: false,
     frame: false,
-    transparent: true,
+    transparent: !overlayOpaque,
+    backgroundColor: overlayOpaque ? '#171126' : '#00000000',
     focusable: false,        // never takes focus, never flashes in the taskbar
     skipTaskbar: true,
     resizable: false,
@@ -261,6 +380,8 @@ function ensureOverlay() {
 function place() {
   if (!on || !overlay || overlay.isDestroyed() || !reply) return;
 
+  if (reply.type === 'embedded') return;   // the helper keeps the child cover sized and shown
+
   if (reply.type === 'none') {
     // UxPlay has no window (yet): nothing to hide. Wait a moment before hiding so a
     // brief gap while it redraws does not make the cover flicker.
@@ -283,8 +404,75 @@ function place() {
 }
 
 function tick() {
-  if (helper && ready && helper.stdin.writable) helper.stdin.write(`q ${overlayHwnd}\n`);
+  if (on && (!overlay || overlay.isDestroyed())) {   // destroyed together with a closed mirror window
+    overlay = null; embedded = false; reply = null;
+    ensureOverlay();
+  }
+  if (helper && ready && helper.stdin.writable) helper.stdin.write(`q ${overlayHwnd} ${embedMode ? 1 : 0}\n`);
   place();
+}
+
+// Hide the cover and make it a normal top-level window again.
+function release() {
+  if (overlay && !overlay.isDestroyed()) overlay.hide();
+  if (embedded && helper && helper.stdin.writable) helper.stdin.write(`detach ${overlayHwnd}\n`);
+  embedded = false;
+  lastKey = '';
+}
+
+const COVER_FILE = () => path.join(app.getPath('userData'), 'privacy-cover.jpg');
+
+function setStyle(style) {
+  coverStyle = style === 'dark' || style === 'image' ? style : 'frosted';
+  showBlurLook();
+}
+
+function setText(text) {
+  coverText = String(text || '').slice(0, 60);
+  showBlurLook();
+}
+
+function loadImage() {
+  try { coverImage = `data:image/jpeg;base64,${fs.readFileSync(COVER_FILE()).toString('base64')}`; } catch { coverImage = null; }
+  showBlurLook();
+  return Boolean(coverImage);
+}
+
+// Copies the chosen picture into the app's data folder (scaled down, as JPEG) so it keeps working
+// even if the original file is moved or deleted.
+function importImage(file) {
+  try {
+    let img = nativeImage.createFromPath(file);
+    if (img.isEmpty()) return { ok: false, error: 'That file could not be read as a picture. Use a PNG or JPG.' };
+    if (img.getSize().width > 1920) img = img.resize({ width: 1920, quality: 'good' });
+    fs.mkdirSync(path.dirname(COVER_FILE()), { recursive: true });
+    fs.writeFileSync(COVER_FILE(), img.toJPEG(88));
+    loadImage();
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: `Could not use that picture: ${err.message}` };
+  }
+}
+
+function clearImage() {
+  try { fs.unlinkSync(COVER_FILE()); } catch { /* already gone */ }
+  coverImage = null;
+  showBlurLook();
+}
+
+function setEmbed(value) {
+  value = Boolean(value);
+  if (value === embedMode) return;
+  embedMode = value;
+  if (overlay && !overlay.isDestroyed()) {
+    // Transparency is fixed when a window is created, so switch modes with a fresh cover window.
+    release();
+    overlay.destroy();
+    overlay = null;
+    reply = null;
+    announced = false;
+    if (on) ensureOverlay();
+  }
 }
 
 function set(next) {
@@ -297,6 +485,7 @@ function set(next) {
       return on;
     }
     ensureOverlay();
+    announced = false;
     noneSince = 0;
     timer = setInterval(tick, POLL_MS);
     on = true;
@@ -305,7 +494,7 @@ function set(next) {
     on = false;
     clearInterval(timer);
     timer = null;
-    if (overlay && !overlay.isDestroyed()) overlay.hide();
+    release();
   }
   listener(on);
   return on;
@@ -316,8 +505,25 @@ function set(next) {
 function init(onChange, onProblem) {
   listener = onChange || (() => {});
   notify = onProblem || (() => {});
+  prepareBrandIcon();
   ensureOverlay();
   ensureHelper();
+}
+
+// Names the mirror windows (iPhone via UxPlay, Android via scrcpy) after this app and gives them the logo. Call about once a second
+// while the receiver runs; the helper only changes what is not already set.
+let brandIcon = '';
+function prepareBrandIcon() {
+  try {
+    const dest = path.join(app.getPath('userData'), 'nek-airplay.ico');   // real file: Windows cannot read inside app.asar
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(path.join(__dirname, 'build', 'icon.ico'), dest);
+    brandIcon = dest;
+  } catch { brandIcon = ''; }
+}
+
+function brand(uxTitle, androidTitle) {
+  if (helper && ready && helper.stdin.writable) helper.stdin.write(`brand|${uxTitle}|${androidTitle}|${brandIcon}\n`);
 }
 
 function dispose() {
@@ -332,6 +538,15 @@ module.exports = {
   init,
   set,
   toggle: () => set(!on),
+  setEmbed,
+  setStyle,
+  setText,
+  brand,
+  loadImage,
+  importImage,
+  clearImage,
+  hasImage: () => Boolean(coverImage),
+  release,
   isOn: () => on,
   dispose,
 };
