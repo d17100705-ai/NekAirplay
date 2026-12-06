@@ -7,6 +7,7 @@ const volume = require('./volume');
 const update = require('./update');
 const privacy = require('./privacy');
 const android = require('./android');
+const capture = require('./capture');
 
 // Windows can tell Chromium a window is "covered" and make it stop painting; the privacy cover lives inside
 // another program's window, so that detection must stay off or the cover would freeze on its first look.
@@ -247,6 +248,10 @@ ipcMain.handle('settings:get', () => ({
   privacyImage: privacy.hasImage(),
   privacyText: loadSettings().privacyText || '',
 }));
+ipcMain.handle('capture:screenshot', (_e, kind) => capture.screenshot(kind));
+ipcMain.handle('capture:prepare', (_e, kind) => capture.prepareRecording(kind));
+ipcMain.handle('capture:save', (_e, kind, data) => capture.saveRecording(kind, data));
+ipcMain.handle('capture:folder', (_e, kind) => capture.openFolder(kind));
 ipcMain.handle('privacy:set', (_e, on) => privacy.set(on));
 ipcMain.handle('privacy:toggle', () => privacy.toggle());
 ipcMain.handle('privacy:style', (_e, value) => {
@@ -365,6 +370,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', () => win && win.focus());
   app.whenReady().then(() => {
     createWindow();
+    capture.init(() => (win && !win.isDestroyed() ? win.getMediaSourceId() : ''));
     privacy.setEmbed(loadSettings().privacyInStream !== false);
     privacy.setText(loadSettings().privacyText);
     privacy.loadImage();

@@ -198,6 +198,78 @@ $('androidLocate').addEventListener('click', async () => {
   const found = await window.airplay.androidLocate();
   if (found) log(`Using ${found}\n`);
 });
+// ---- Screenshot and recording of the mirror window ----
+function capMessage(text, isError) {
+  $('capMsg').textContent = text || '';
+  $('capMsg').classList.toggle('error', Boolean(isError));
+}
+
+$('capShot').addEventListener('click', async () => {
+  const r = await window.airplay.captureScreenshot($('capSource').value);
+  capMessage(r.ok ? `Saved: ${r.file}` : r.error, !r.ok);
+});
+$('capFolderShots').addEventListener('click', () => window.airplay.captureFolder('image'));
+$('capFolderVideos').addEventListener('click', () => window.airplay.captureFolder('video'));
+
+let recorder = null;
+let recStream = null;
+let recChunks = [];
+let recKind = 'ios';
+let recStart = 0;
+let recTick = null;
+
+function recUi(active) {
+  $('capRec').textContent = active ? 'Stop recording' : 'Start recording';
+  $('capRec').classList.toggle('on', active);
+  $('capSource').disabled = active;
+  $('capShot').disabled = false;
+  if (!active) { clearInterval(recTick); $('capTime').textContent = ''; }
+}
+
+function finishRecording() {
+  if (!recorder) return;
+  const kind = recKind;
+  const chunks = recChunks;
+  recorder = null;
+  if (recStream) recStream.getTracks().forEach((t) => t.stop());
+  recStream = null;
+  recUi(false);
+  if (!chunks.length) { capMessage('Nothing was recorded.', true); return; }
+  new Blob(chunks, { type: 'video/webm' }).arrayBuffer()
+    .then((buf) => window.airplay.captureSave(kind, buf))
+    .then((r) => capMessage(r.ok ? `Saved: ${r.file}` : r.error, !r.ok));
+}
+
+async function startRecording() {
+  recKind = $('capSource').value;
+  const prep = await window.airplay.captureStart(recKind);
+  if (!prep.ok) { capMessage(prep.error, true); return; }
+  try {
+    recStream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 60 }, audio: false });
+  } catch (err) {
+    capMessage(`Could not start recording: ${err.message}`, true);
+    return;
+  }
+  const type = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
+  recChunks = [];
+  recorder = new MediaRecorder(recStream, { mimeType: type, videoBitsPerSecond: 8000000 });
+  recorder.ondataavailable = (e) => { if (e.data.size) recChunks.push(e.data); };
+  recorder.onstop = finishRecording;
+  recStream.getVideoTracks()[0].onended = () => { if (recorder && recorder.state !== 'inactive') recorder.stop(); };   // mirror window closed
+  recorder.start(1000);
+  recStart = Date.now();
+  recUi(true);
+  capMessage('');
+  recTick = setInterval(() => {
+    const s = Math.floor((Date.now() - recStart) / 1000);
+    $('capTime').textContent = `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  }, 500);
+}
+
+$('capRec').addEventListener('click', () => {
+  if (recorder) { if (recorder.state !== 'inactive') recorder.stop(); } else startRecording();
+});
+
 // ---- Privacy mode: blur the mirrored screen (button or global hotkey) ----
 function showPrivacy(on) {
   $('privacy').textContent = on ? 'Privacy mode: ON (click to turn off)' : 'Privacy mode: off';

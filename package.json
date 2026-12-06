@@ -28,6 +28,7 @@
       "volume.js",
       "privacy.js",
       "android.js",
+      "capture.js",
       "qr.js",
       "privacy.html",
       "update.js",

@@ -24,6 +24,14 @@
     #status.on { color: var(--ok); }
     #status.on::before { background: var(--ok); box-shadow: 0 0 0 4px rgba(74,222,128,.18); }
 
+    #capWrap { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; margin: 0 0 14px; }
+    #capRow { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+    #capRec.on { background: #f87171; border-color: #f87171; color: #1a0b0b; }
+    #capTime { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+    #capMsg { font-size: 12.5px; margin-top: 8px; color: var(--ok); word-break: break-all; }
+    #capMsg:empty { display: none; }
+    #capMsg.error { color: var(--err); }
+    #capNote { font-size: 12px; color: var(--dim); margin-top: 8px; }
     .card, #volWrap, #privWrap, #andWrap { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; margin: 0 0 14px; }
     .card-title, #andWrap .title { font-size: 11.5px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); margin: 0 0 12px; }
     .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
@@ -168,6 +176,25 @@
     </div>
     <div id="hotkeyMsg"></div>
     <div id="privNote">Covers only the mirroring window (not your other windows), for example while you open chats. With “Also hide it in screen shares” on, people watching your stream see the cover too. Click Change, then press the new keys (Esc cancels).</div>
+  </div>
+
+  <div id="capWrap">
+    <div class="card-title">Screenshot &amp; recording</div>
+    <label>Capture
+      <select id="capSource">
+        <option value="ios">iPhone / iPad window</option>
+        <option value="android">Android window</option>
+      </select>
+    </label>
+    <div id="capRow">
+      <button id="capShot" type="button">Screenshot</button>
+      <button id="capRec" type="button">Start recording</button>
+      <button id="capFolderShots" type="button">Screenshots folder</button>
+      <button id="capFolderVideos" type="button">Recordings folder</button>
+      <span id="capTime"></span>
+    </div>
+    <div id="capMsg"></div>
+    <div id="capNote">Captures only the mirroring window. Screenshots (PNG) go to Pictures/Nek Airplay, recordings (WebM, no sound) to Videos/Nek Airplay. If privacy mode is on, the cover is captured instead of the screen.</div>
   </div>
 
   <div id="andWrap">
