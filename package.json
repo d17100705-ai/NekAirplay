@@ -1,7 +1,7 @@
 {
   "name": "airplay-receiver",
   "version": "2.1.0",
-  "description": "Nek Airplay: Electron front end for the UxPlay AirPlay mirroring receiver",
+  "description": "Nek Airplay: mirror your iPhone or Android screen to Windows, with privacy mode, screenshots and recording",
   "main": "main.js",
   "scripts": {
     "start": "electron .",

@@ -5,6 +5,8 @@
 
 **[Download the latest installer](https://github.com/d17100705-ai/NekAirplay/releases/latest)**: run `NekAirplay-Setup-*.exe`, then on your iPhone open Control Center > Screen Mirroring and pick the receiver.
 
+Nek Airplay mirrors your iPhone, iPad or Android phone to your Windows PC. iPhone and iPad connect over Wi-Fi through AirPlay, Android by cable or Wi-Fi (no IP address to type). A one-key privacy mode covers the mirror window with your own text or picture, and the cover also shows in Discord, OBS and Teams window shares. You can take screenshots and record the mirror window, and the windows carry the Nek Airplay name and logo. Free and open source.
+
 ---
 
 # AirPlay Receiver (Windows, Wi-Fi)
