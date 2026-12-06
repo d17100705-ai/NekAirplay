@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: file:">
   <title>Privacy mode</title>
   <style>
     /* Default look (used when the cover is part of the mirror window, so it shows in screen shares):
@@ -43,5 +43,22 @@
     <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
     <span id="labelText">Privacy mode</span>
   </div>
+  <script>
+    // The look is given in the page address when the cover window is created (style, text, picture),
+    // so the very first frame is already right. applyCover is also called later for the floating look.
+    function applyCover(o) {
+      var c = document.documentElement.classList;
+      var useImage = o.style === 'image' && !!o.img && !o.blur;
+      var text = (o.text || '').trim();
+      c.toggle('blur', !!o.blur);
+      c.toggle('dark', o.style === 'dark');
+      c.toggle('image', useImage);
+      c.toggle('notext', useImage && !text);
+      document.getElementById('labelText').textContent = text || 'Privacy mode';
+      document.body.style.backgroundImage = useImage ? 'url("' + o.img + '")' : '';
+    }
+    var q = new URLSearchParams(location.search);
+    applyCover({ style: q.get('style') || 'frosted', text: q.get('text') || '', img: q.get('img') || '', blur: false });
+  </script>
 </body>
 </html>

@@ -11,6 +11,7 @@ const { BrowserWindow, screen, app, nativeImage } = require('electron');
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('url');
 
 const POLL_MS = 50;          // how often the cover is re-aligned while privacy mode is on
 const HIDE_AFTER_MS = 800;   // hide only if UxPlay's window has really been gone this long
@@ -247,7 +248,9 @@ let on = false;
 let embedMode = true;    // true: cover is part of the mirror window, so screen shares show it
 let coverStyle = 'frosted';   // 'frosted', 'dark' or 'image': look of the cover when it is inside the mirror window
 let coverText = '';           // the person's own text on the cover (empty = "Privacy mode")
-let coverImage = null;        // data URL of the person's own picture, if they chose one
+let coverImage = null;        // file address of the person's own picture, if they chose one
+let initialized = false;
+let rebuildTimer = null;      // pending rebuild of the cover window after a look change
 let overlayOpaque = false;   // the cover window is opaque (used when it lives inside the mirror window)
 let announced = false;       // log the attach / fallback result once per time privacy mode is turned on
 let embedded = false;    // true while the cover really is a child of the mirror window
@@ -256,28 +259,64 @@ let lastKey = '';
 let listener = () => {};
 let notify = () => {};
 
+// A cover window can only draw its content while it is a normal, visible window. After it has been
+// visible for a moment it counts as painted, and only then is it attached inside the mirror window
+// (the attached window keeps showing what it drew last).
+function markShown(win) {
+  if (win.nekTimer) return;
+  win.nekTimer = setTimeout(() => { win.nekPainted = true; }, 500);
+}
+
 function hwndOf(win) {
   const b = win.getNativeWindowHandle();
   return String(b.length >= 8 ? b.readBigUInt64LE(0) : b.readUInt32LE(0));
 }
 
+// Current look as the cover page understands it.
+function lookOptions() {
+  const floating = blurOk && !embedded;            // real Windows blur, only you see it
+  return { style: coverStyle, text: coverText.trim(), img: coverImage || '', blur: floating };
+}
+
+// Best effort live update (works while the cover is a normal window). The embedded cover is
+// refreshed by rebuilding the window instead, see rebuildOverlay().
 function showBlurLook() {
   if (overlay && !overlay.isDestroyed()) {
-    const floating = blurOk && !embedded;            // real Windows blur, only you see it
-    const useImage = coverStyle === 'image' && Boolean(coverImage) && !floating;
-    const custom = coverText.trim();
     overlay.webContents
-      .executeJavaScript(`(function () {
-        var c = document.documentElement.classList;
-        c.toggle('blur', ${floating});
-        c.toggle('dark', ${coverStyle === 'dark'});
-        c.toggle('image', ${useImage});
-        c.toggle('notext', ${useImage && !custom});
-        document.getElementById('labelText').textContent = ${JSON.stringify(custom || 'Privacy mode')};
-        document.body.style.backgroundImage = ${useImage ? `'url(' + ${JSON.stringify(coverImage)} + ')'` : "''"};
-      })()`)
-      .catch(() => {});
+      .executeJavaScript(`window.applyCover(${JSON.stringify(lookOptions())})`)
+      .then(() => { if (overlay && !overlay.isDestroyed()) overlay.webContents.invalidate(); })
+      .catch((err) => notify(`Privacy cover could not be updated: ${err.message}`));
   }
+}
+
+// A cover window that is attached inside another program's window may stop repainting, so a change
+// of style, text or picture is shown by building a new cover window that already has the new look,
+// putting it on top, and only then removing the old one (the screen is never uncovered).
+function scheduleRebuild() {
+  if (!initialized) return;
+  clearTimeout(rebuildTimer);
+  rebuildTimer = setTimeout(rebuildOverlay, 150);
+}
+
+function rebuildOverlay() {
+  rebuildTimer = null;
+  if (!initialized) return;
+  const old = overlay;
+  const keepOld = on && old && !old.isDestroyed() && old.isVisible();
+  overlay = null;
+  lastKey = '';
+  try {
+    ensureOverlay();
+  } catch (err) {
+    overlay = old;
+    notify(`Privacy cover could not be updated: ${err.message}`);
+    return;
+  }
+  if (old && !old.isDestroyed()) {
+    if (keepOld) setTimeout(() => { if (!old.isDestroyed()) old.destroy(); }, 2500);
+    else old.destroy();
+  }
+  if (on) notify('Privacy cover updated.');
 }
 
 function requestBlur() {
@@ -315,7 +354,7 @@ function ensureHelper() {
         const [l, t, r, b] = m.slice(1).map(Number);
         reply = { type: 'rect', rect: { x: l, y: t, width: r - l, height: b - t } };
         noneSince = 0;
-        if (embedMode && on && !announced) {
+        if (embedMode && on && !announced && overlay && overlay.nekPainted) {
           announced = true;
           notify('Privacy mode: could not attach the cover to the mirror window, so it sits on top instead. You see it, but screen shares may not.');
         }
@@ -369,8 +408,20 @@ function ensureOverlay() {
     webPreferences: { backgroundThrottling: false },
   });
   overlayHwnd = hwndOf(overlay);
-  overlay.loadFile(path.join(__dirname, 'privacy.html'));
-  overlay.webContents.on('did-finish-load', showBlurLook);
+  const look = lookOptions();
+  const query = { style: look.style, text: look.text };
+  if (look.style === 'image' && look.img) query.img = look.img;
+  overlay.loadFile(path.join(__dirname, 'privacy.html'), { query });
+  const win = overlay;
+  win.webContents.on('did-finish-load', () => {
+    showBlurLook();
+    // Draw the cover once out of sight, so it is already painted when privacy mode needs it.
+    if (embedMode && !win.isDestroyed() && !win.isVisible()) {
+      win.setBounds({ x: -32000, y: -32000, width: 1280, height: 720 });
+      win.showInactive();
+      markShown(win);
+    }
+  });
   lastKey = '';
   requestBlur();
   return overlay;
@@ -401,6 +452,7 @@ function place() {
     lastKey = key;
   }
   if (!overlay.isVisible()) overlay.showInactive();
+  markShown(overlay);
 }
 
 function tick() {
@@ -408,7 +460,7 @@ function tick() {
     overlay = null; embedded = false; reply = null;
     ensureOverlay();
   }
-  if (helper && ready && helper.stdin.writable) helper.stdin.write(`q ${overlayHwnd} ${embedMode ? 1 : 0}\n`);
+  if (helper && ready && helper.stdin.writable) helper.stdin.write(`q ${overlayHwnd} ${embedMode && overlay && overlay.nekPainted ? 1 : 0}\n`);
   place();
 }
 
@@ -425,16 +477,22 @@ const COVER_FILE = () => path.join(app.getPath('userData'), 'privacy-cover.jpg')
 function setStyle(style) {
   coverStyle = style === 'dark' || style === 'image' ? style : 'frosted';
   showBlurLook();
+  scheduleRebuild();
 }
 
 function setText(text) {
   coverText = String(text || '').slice(0, 60);
   showBlurLook();
+  scheduleRebuild();
 }
 
 function loadImage() {
-  try { coverImage = `data:image/jpeg;base64,${fs.readFileSync(COVER_FILE()).toString('base64')}`; } catch { coverImage = null; }
+  try {
+    fs.accessSync(COVER_FILE());
+    coverImage = `${pathToFileURL(COVER_FILE()).href}?v=${Date.now()}`;   // new stamp: never a cached old picture
+  } catch { coverImage = null; }
   showBlurLook();
+  scheduleRebuild();
   return Boolean(coverImage);
 }
 
@@ -458,6 +516,7 @@ function clearImage() {
   try { fs.unlinkSync(COVER_FILE()); } catch { /* already gone */ }
   coverImage = null;
   showBlurLook();
+  scheduleRebuild();
 }
 
 function setEmbed(value) {
@@ -506,6 +565,7 @@ function init(onChange, onProblem) {
   listener = onChange || (() => {});
   notify = onProblem || (() => {});
   prepareBrandIcon();
+  initialized = true;
   ensureOverlay();
   ensureHelper();
 }
@@ -527,6 +587,7 @@ function brand(uxTitle, androidTitle) {
 }
 
 function dispose() {
+  clearTimeout(rebuildTimer);
   clearInterval(timer);
   timer = null;
   if (helper) { try { helper.kill(); } catch { /* ignore */ } helper = null; }

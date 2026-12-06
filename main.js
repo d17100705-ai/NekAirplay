@@ -8,6 +8,10 @@ const update = require('./update');
 const privacy = require('./privacy');
 const android = require('./android');
 
+// Windows can tell Chromium a window is "covered" and make it stop painting; the privacy cover lives inside
+// another program's window, so that detection must stay off or the cover would freeze on its first look.
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+
 const ICON = path.join(__dirname, 'build', 'icon.png');
 const DEFAULT_UXPLAY = 'C:\\msys64\\ucrt64\\bin\\uxplay.exe';
 let win = null;
